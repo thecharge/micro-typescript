@@ -1,0 +1,21 @@
+---
+name: mtsc1-build-toolchain
+description: Rust toolchain pin and build layout for the MTSC-1 VM workspace
+metadata:
+  type: project
+---
+
+MTSC-1 workspace at `/home/thecharge/workspace/tsvm` (not a git repo yet).
+
+- `rust-toolchain.toml` pins `channel = "1.96.0"`. Pinning to `"stable"` triggered a rustup re-sync that collided with installed cross targets ("Directory not empty" / target conflict). Keep it pinned to an installed version. Installed targets include `thumbv6m-none-eabi`, `thumbv7em-none-eabihf`, `riscv32imc/imac`.
+- Shared crates are `#![no_std]` + `extern crate alloc`; they build for `thumbv6m-none-eabi` and run tests on host (std test harness). `mtsc-core` depends on `libm` for POW/MOD (f64::powf/fmod are std-only — do NOT use std float methods in no_std code; also avoid `f64::fract`, use cast-compare).
+- Value reps are Cargo features on `mtsc-value`/`mtsc-core`: `tagged` (default, non-FPU/RP2040) and `nanbox` (FPU). Tests run under both.
+- Run gates: `cargo test --workspace`, `cargo fmt --all --check`, `cargo clippy`, and `cargo run -p xtask -- deps` (enforces shared-never-imports-host). `xtask` also has `uf2` (ELF→UF2).
+- Implemented & tested crates: `mtsc-value`, `mtsc-mem`, `mtsc-core` (ISA + module container + interpreter), `mtsc-boot` (UF2 engine), `mtsc-resident` (real on-device MTSC-TS compiler: lexer/parser/lowering for a Core subset — numbers/bool/undefined, let/const with erased type annotations, arithmetic/comparison/logic, if/else, while, blocks, return; `compile(src) -> Module`). The firmware `mtsc-board-pico` compiles a TS source string ON-CHIP and runs it. Other ~16 crates are stubs. OpenSpec change `mtsc1-vm-foundation` tasks.md: 33/114 done as of 2026-05-29.
+- The resident compiler now supports: `let`/`const`, IEEE arithmetic, `if`/`while`, `&&`/`||`, comparisons, **functions+recursion**, **classes** (`new`/`this`/methods/fields), **member access** (`obj.prop`, `obj.method()`), **multi-file `import`** (one level), `console.log`, and **`analogWrite(pin,duty)`** (PWM intrinsic → HALCALL PWM_SET). Classes lower to dynamic objects whose methods are per-instance closures stored as props (VM `GET_PROP`/`SET_PROP` by interned name). `compile_with_resolver(main, resolver)` resolves imports.
+- The Pico firmware now: USB **MSC drive MTSCPY + CDC**, ships `MAIN.TS` (index, breathe loop) + `PWMLED.TS` (class) + README; on save it recompiles BOTH on-chip (multi-file), **steps the VM cooperatively** (gas_budget≈24, step every ~6ms) so a `while(true)` breathe loop pulses the LED via real **PWM on GP25** (PWM4B, embedded-hal 0.2 `PwmPin::set_duty`) while USB stays alive. `console.log` → serial. Verified on hardware: editing MAIN.TS to use the class + analogWrite + console.log printed 0/20000/40000/60000 over serial.
+- Full HAL is callable from TS via built-ins (lower.rs `hal_builtin` table → HALCALL, arg encoded as sum(arg[i]*mult)): `pinMode/digitalWrite/digitalRead/analogWrite/analogRead/delay/i2cWriteByte/i2cReadByte/spiTransfer/uartWriteByte`. MockHal records/serves all; emulator `EmuResult` exposes pin_modes/i2c/spi/uart/pwm/delay; `run_source_on(src, hal)` lets tests program adc/i2c/spi inputs. Strings: literals, `console.log` of strings (Host `console_str` path; VM reads heap Str), and `+` concatenation with coercion (VM `Op::Add` string path). Board pin names `LED/A0/A1/A2` via `board_const` in lower.rs. Device: PWM real (LED); GPIO/ADC/I2C/SPI/UART run, reads return 0, silicon wiring is follow-up. `.d.ts` at `ts/types/mtsc.d.ts`; examples in `examples/hal/`.
+- OpenSpec changes: `pwm-led-dialect` ✓ 19/19; `full-hal-and-docs` 20/21 (only device GPIO/ADC-to-silicon left); `mtsc1-vm-foundation` 39/114. Docs (plain words + mermaid): README.md, docs/USAGE.md, docs/HAL.md, docs/ARCHITECTURE.md, docs/DEVELOPMENT.md, docs/DIALECT.md. `.gitignore` added. 79 host tests pass. Still TODO: full `tsc` type oracle, JIT, arrays/for-of/string methods, RP2350/ESP32/STM32 ports.
+- Deviations still: `fatfs` unusable (needs nightly core_io) so we use `tools/mkfatimg.py` + own `fat12.rs` reader; resident lowering is statement-granular (not sliding-window ring); no panic-mode recovery.
+
+See [[mtsc1-hardware-setup]] for the Pico flashing flow.

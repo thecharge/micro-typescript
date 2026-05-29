@@ -1,0 +1,2 @@
+- [MTSC-1 hardware setup](mtsc1-hardware-setup.md) — RP2040 Pico, UF2 flashing flow, reference repos
+- [MTSC-1 build toolchain](mtsc1-build-toolchain.md) — toolchain pin, no_std/libm gotchas, crate status

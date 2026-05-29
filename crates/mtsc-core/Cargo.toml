@@ -1,0 +1,17 @@
+[package]
+name = "mtsc-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Decoder, dispatch loop, frames, gas, ISA and module container (mtsc1-core)"
+
+[dependencies]
+mtsc-value = { path = "../mtsc-value", default-features = false }
+mtsc-mem = { path = "../mtsc-mem" }
+# no_std math for POW/MOD (f64::powf/fmod are std-only).
+libm = "0.2"
+
+[features]
+default = ["tagged"]
+tagged = ["mtsc-value/tagged"]
+nanbox = ["mtsc-value/nanbox"]

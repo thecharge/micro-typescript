@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-opt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pass implementations, OptimizerAdapter, profiles"
+
+[dependencies]

@@ -1,0 +1,21 @@
+[package]
+name = "mtsc-emu"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host emulator: compile MTSC-TS and run it on the shared VM core with MockHal (mtsc1-emu)"
+
+[lib]
+name = "mtsc_emu"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mtsc-emu"
+path = "src/main.rs"
+
+[dependencies]
+mtsc-core = { path = "../mtsc-core", default-features = false, features = ["tagged"] }
+mtsc-value = { path = "../mtsc-value", default-features = false, features = ["tagged"] }
+mtsc-mem = { path = "../mtsc-mem" }
+mtsc-hal = { path = "../mtsc-hal" }
+mtsc-resident = { path = "../mtsc-resident" }

@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-loader"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = ".mtb load, cross-module link/reloc, frozen table, dynamic import"
+
+[dependencies]

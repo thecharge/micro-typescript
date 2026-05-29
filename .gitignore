@@ -1,0 +1,30 @@
+# Rust
+/target
+**/target
+Cargo.lock
+*.rs.bk
+*.pdb
+
+# Device build artifacts
+*.uf2
+*.elf
+ports/**/Cargo.lock
+
+# Generated FAT disk image (built by tools/mkfatimg.py)
+ports/**/disk.img
+
+# Node / TypeScript
+node_modules/
+ts/**/node_modules/
+*.tsbuildinfo
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/*
+!.vscode/launch.json
+
+# Logs / scratch
+/tmp-*
+*.log

@@ -1,0 +1,9 @@
+name,gpio,adc,pwm,i2c,spi,uart,special
+LED,25,,,,,,onboard_led
+GP0,0,,PWM0A,,,UART0_TX,
+GP1,1,,PWM0B,,,UART0_RX,
+SDA,4,,,I2C0_SDA,,,
+SCL,5,,,I2C0_SCL,,,
+A0,26,ADC0,,,,,
+A1,27,ADC1,,,,,
+A2,28,ADC2,,,,,

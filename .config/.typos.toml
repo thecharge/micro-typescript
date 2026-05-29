@@ -1,0 +1,4 @@
+[default.extend-words]
+# Domain terms that are not typos.
+nanbox = "nanbox"
+defmt = "defmt"

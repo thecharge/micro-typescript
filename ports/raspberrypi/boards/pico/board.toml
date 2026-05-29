@@ -1,0 +1,33 @@
+# Capability profile for the Raspberry Pi Pico (RP2040) — SYS-SPEC §6.1.
+[board]
+name = "pico"
+vendor = "raspberrypi"
+family_id = 0xe48bff56   # RP2040 UF2 family id
+arch = "thumbv6m"        # Cortex-M0+, no FPU
+
+[caps]
+value_repr = "tagged"          # non-FPU path (VM-SPEC §6.3)
+jit = "none"                   # Class-A: interpreter only
+tier = "core"
+fpu = false
+exec_region = "none"
+resident_compiler = true       # compiles TypeScript on-chip
+dynamic_import = false
+
+[memory]
+arena_pool_kb = 0              # handle-table regions used directly (v1)
+heap_kb = 192                  # embedded-alloc global heap
+code_cache_kb = 0
+fs_kb = 0                      # no FAT/MSC yet
+
+[peripherals]
+gpio = true
+i2c = 2
+spi = 2
+uart = 2
+adc = 4
+pwm = 8
+
+[workflows]
+usb_msc = false
+usb_cdc = true                 # CDC serial console

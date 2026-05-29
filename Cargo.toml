@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "tools/xtask"]
+# The device firmware targets thumbv6m and is its own workspace (own target dir
+# and toolchain target); it must not be built for the host on `--workspace`.
+exclude = ["ports/raspberrypi/boards/pico"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[workspace.lints.clippy]
+# Engine crates forbid panicking paths; see HANDBOOK §3.1.
+unwrap_used = "warn"
+todo = "warn"
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"

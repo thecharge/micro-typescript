@@ -1,0 +1,37 @@
+// MTSC-1 built-in API — include this file for editor help.
+//   tsconfig: { "compilerOptions": { "types": [], "lib": ["ES2020"] },
+//              "include": ["ts/types/mtsc.d.ts", "your-code.ts"] }
+
+/** Set a pin's mode. mode: 0 = input, 1 = output, 2 = input with pull-up. */
+declare function pinMode(pin: number, mode: number): void;
+/** Set a digital output pin. level: 0 = low, 1 = high. */
+declare function digitalWrite(pin: number, level: number): void;
+/** Read a digital input pin. Returns 0 or 1. */
+declare function digitalRead(pin: number): number;
+/** Set PWM (analog-like) output. duty: 0 (off) .. 65535 (full). */
+declare function analogWrite(pin: number, duty: number): void;
+/** Read an analog input (ADC). Returns 0 .. 65535. */
+declare function analogRead(pin: number): number;
+/** Wait for the given number of milliseconds. */
+declare function delay(ms: number): void;
+/** Write one byte to an I2C device. */
+declare function i2cWriteByte(bus: number, addr: number, byte: number): void;
+/** Read one byte from an I2C device. */
+declare function i2cReadByte(bus: number, addr: number): number;
+/** Send one byte over SPI and return the byte received. */
+declare function spiTransfer(bus: number, byte: number): number;
+/** Write one byte to a UART (serial) port. */
+declare function uartWriteByte(port: number, byte: number): void;
+
+/** Print to the USB serial console. */
+declare const console: { log(...args: unknown[]): void };
+
+// --- Raspberry Pi Pico (RP2040) pin names ---
+/** Onboard LED (GP25). */
+declare const LED: number;
+/** Analog input 0 (GP26). */
+declare const A0: number;
+/** Analog input 1 (GP27). */
+declare const A1: number;
+/** Analog input 2 (GP28). */
+declare const A2: number;

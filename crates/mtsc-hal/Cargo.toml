@@ -1,0 +1,10 @@
+[package]
+name = "mtsc-hal"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "HalTrait, HAL op dispatch, and MockHal (mtsc1-hal)"
+
+[dependencies]
+mtsc-core = { path = "../mtsc-core", default-features = false, features = ["tagged"] }
+mtsc-value = { path = "../mtsc-value", default-features = false, features = ["tagged"] }

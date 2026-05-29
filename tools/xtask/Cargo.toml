@@ -1,0 +1,10 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Workspace automation: fmt/lint/spell/ci wrappers (HANDBOOK §4)"
+
+[dependencies]
+object = { version = "0.36", default-features = false, features = ["read", "std", "elf"] }
+mtsc-boot = { path = "../../crates/mtsc-boot" }

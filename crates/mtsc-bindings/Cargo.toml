@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-bindings"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Typed API contract + binding-declaration macros"
+
+[dependencies]

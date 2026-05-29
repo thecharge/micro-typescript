@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-stencils"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Per-ISA stencil libraries (thumb2/xtensa/rv32)"
+
+[dependencies]

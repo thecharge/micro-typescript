@@ -1,0 +1,12 @@
+[package]
+name = "mtsc-resident"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Resident (on-device) MTSC-TS compiler: lexer, recursive-descent parser, lowering to bytecode (mtsc1-resident, Core dialect subset)"
+
+[dependencies]
+mtsc-core = { path = "../mtsc-core", default-features = false, features = ["tagged"] }
+
+[dev-dependencies]
+mtsc-value = { path = "../mtsc-value", default-features = false, features = ["tagged"] }

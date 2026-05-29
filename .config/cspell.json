@@ -1,0 +1,7 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "words": ["nanbox", "Embassy", "defmt", "stencil", "stencils", "mtsc", "iABC",
+            "iABx", "iAsBx", "RP2040", "RP2350", "Xtensa", "Thumb", "upvalue",
+            "upvalues", "arena", "arenas", "QuickJS", "Espruino"]
+}

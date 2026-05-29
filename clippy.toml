@@ -1,0 +1,2 @@
+# Engine crates additionally deny unwrap/panic via crate-level attributes.
+avoid-breaking-exported-api = false

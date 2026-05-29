@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-frontend"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Lexer, sliding-window parser, tsc typecheck bridge, lowering"
+
+[dependencies]

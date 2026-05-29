@@ -1,0 +1,42 @@
+[package]
+name = "mtsc-board-pico"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "RP2040 (Raspberry Pi Pico) firmware: runs the mtsc-core interpreter on-chip (Class-A, tagged repr, interpreter-only)"
+
+[[bin]]
+name = "mtsc-board-pico"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+embedded-hal = "1.0"
+# rp2040-hal's PWM channel exposes set_duty via the embedded-hal 0.2 PwmPin trait.
+embedded-hal-0-2 = { package = "embedded-hal", version = "0.2" }
+panic-halt = "0.2"
+# Disable rp-pico's bundled boot2; we supply BOOT2_FIRMWARE ourselves.
+rp-pico = { version = "0.9", default-features = false, features = ["rt", "critical-section-impl"] }
+rp2040-boot2 = "0.3"
+embedded-alloc = "0.6"
+usb-device = "0.3"
+usbd-serial = "0.2"
+
+mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, features = ["tagged"] }
+mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["tagged"] }
+# The on-device TypeScript compiler: the firmware compiles TS source on-chip.
+mtsc-resident = { path = "../../../../crates/mtsc-resident" }
+usbd-storage = { version = "2.0.0", default-features = false, features = ["bbb", "scsi"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 2
+
+# Detach from the host workspace: this crate is built only for thumbv6m.
+[workspace]

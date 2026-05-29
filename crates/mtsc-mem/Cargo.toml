@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-mem"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Arenas, handle table, escape-aware allocator, RC heap (mtsc1-mem)"
+
+[dependencies]

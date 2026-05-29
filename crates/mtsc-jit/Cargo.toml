@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-jit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Backend trait, copy-and-patch engine, code cache, deopt tables"
+
+[dependencies]

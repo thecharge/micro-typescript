@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "build/pack/flash/deploy/emu/check commands"
+
+[dependencies]

@@ -1,0 +1,6 @@
+{
+  "name": "@mtsc/test",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MTSC-TS test (placeholder; implementation lands in a later task group)"
+}

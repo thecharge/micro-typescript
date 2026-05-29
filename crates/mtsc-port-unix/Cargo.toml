@@ -1,0 +1,8 @@
+[package]
+name = "mtsc-port-unix"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host port: emulator + Node/Bun facade target"
+
+[dependencies]

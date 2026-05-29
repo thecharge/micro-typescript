@@ -1,0 +1,15 @@
+[package]
+name = "mtsc-value"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "ValueRepr trait + NaN-box and tagged-union representations (mtsc1-value)"
+
+[features]
+default = ["tagged"]
+# Selects which representation `DefaultValue` aliases. Both concrete types are
+# always available so the emulator can run a module under each and diff results.
+tagged = []
+nanbox = []
+
+[dependencies]

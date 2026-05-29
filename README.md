@@ -1,0 +1,91 @@
+# MTSC-1 — write TypeScript, run it on a tiny chip
+
+MTSC-1 lets you write **TypeScript** and run it on a small microcontroller
+(right now: the Raspberry Pi Pico / RP2040). You do not need any special tools.
+You plug the board into your computer. It shows up like a **USB stick**. You
+open a file, change it, and save. The board reads your code, turns it into a
+tiny program by itself, and runs it. Your code can blink lights, set brightness,
+read sensors, and more.
+
+## The idea in one picture
+
+```mermaid
+flowchart LR
+    A[You edit MAIN.TS on the USB drive] --> B[You press Save]
+    B --> C[The board reads the file]
+    C --> D[The board turns TypeScript into bytecode on-chip]
+    D --> E[The board runs it]
+    E --> F[The LED changes / text appears on the serial port]
+    F --> A
+```
+
+## Try it in 3 steps
+
+1. **Put the program on the board.**
+   Hold the **BOOTSEL** button, plug in the Pico, then run:
+   ```bash
+   make flash
+   ```
+2. **Open the drive.** A USB drive named **MTSCPY** appears. It has two files:
+   - `MAIN.TS` — your main program (a loop that sets the LED brightness)
+   - `PWMLED.TS` — a small class that controls the LED
+   Open `MAIN.TS`, change a number, and **save**. The LED changes.
+3. **See messages.** Anything you `console.log` shows up here:
+   ```bash
+   make monitor
+   ```
+
+No board? Run the same TypeScript on your computer:
+```bash
+make emu EX=examples/sum.ts
+```
+
+## What can the TypeScript do?
+
+It can do math, `if`/`while`, functions, classes, and talk to hardware:
+
+```ts
+analogWrite(LED, 32768);          // set the LED to half brightness
+let light = analogRead(A0);       // read a sensor
+console.log("light = " + light);  // print it
+```
+
+A full list of hardware commands (with one example each) is in
+**[docs/HAL.md](docs/HAL.md)**. The list of TypeScript features is in
+**[docs/DIALECT.md](docs/DIALECT.md)**.
+
+## Documentation
+
+| Read this | To learn |
+|-----------|----------|
+| **[docs/USAGE.md](docs/USAGE.md)**       | How to flash, edit on the drive, and watch messages |
+| **[docs/HAL.md](docs/HAL.md)**           | Every hardware command with an example (LED, PWM, sensor, I2C, SPI, UART) |
+| **[docs/DIALECT.md](docs/DIALECT.md)**   | What TypeScript MTSC-1 understands, with examples |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | How the whole thing works inside (with diagrams) |
+| **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**   | How to build, test, and add a new board |
+
+Put `ts/types/mtsc.d.ts` in your editor’s project so it knows all the commands.
+
+## What is real today
+
+- Edit-on-drive workflow on the RP2040 (USB drive + serial), verified on hardware.
+- On-chip TypeScript compiler: numbers, strings, `if`/`while`, `&&`/`||`,
+  functions, recursion, **classes** (`new`, `this`, methods), `import` between
+  files, and all the hardware commands.
+- Full hardware command set runs on the emulator; on the Pico, **PWM is wired to
+  the real LED** and the other commands run (silicon wiring for I2C/SPI/UART is
+  the next step).
+- A host **emulator** that runs the exact same engine, for fast tests.
+
+## What is not done yet (being honest)
+
+Full TypeScript *type checking* (types are accepted but not checked yet), a JIT,
+rich strings/arrays, and more chips (ESP32, STM32, RP2350). Progress is tracked
+in `openspec/` (this project is spec-driven).
+
+## Build & test
+
+```bash
+make ci      # format, lint, spelling, tests, build the firmware
+make test    # just the tests
+```

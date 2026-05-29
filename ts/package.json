@@ -1,0 +1,17 @@
+{
+  "name": "@mtsc/workspace",
+  "private": true,
+  "description": "MTSC-TS toolchain workspace: dialect, stdlib, facades, test harness",
+  "workspaces": [
+    "packages/*"
+  ],
+  "devDependencies": {
+    "typescript": "5.4.5",
+    "vitest": "^1.6.0",
+    "dprint": "^0.45.0"
+  },
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  }
+}
