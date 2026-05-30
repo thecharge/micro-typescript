@@ -78,3 +78,26 @@ fn unresolved_import_errors() {
         compile_with_resolver("import { X } from \"./missing\"; return 1;", &mut resolver).is_err()
     );
 }
+
+#[test]
+fn reserved_names_cannot_be_declared() {
+    assert!(compile("let board = 5; return board;").is_err());
+    assert!(compile("class machine { } return 0;").is_err());
+    assert!(compile("function os() { return 1; } return os();").is_err());
+    // a normal name is fine
+    assert_eq!(
+        {
+            let m = compile("let myled = 9; return myled;").unwrap();
+            let mut vm: mtsc_core::Vm<mtsc_value::Tagged, mtsc_core::vm::NullHost> =
+                mtsc_core::Vm::new(m, mtsc_core::vm::NullHost, mtsc_core::vm::Config::default())
+                    .unwrap();
+            vm.start(0).unwrap();
+            loop {
+                if let mtsc_core::vm::Slice::Done(v) = vm.run_slice() {
+                    break mtsc_value::ValueRepr::as_number(v);
+                }
+            }
+        },
+        9.0
+    );
+}

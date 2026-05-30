@@ -82,6 +82,78 @@ pub fn run_source_on(src: &str, hal: MockHal) -> Result<EmuResult, String> {
     run_module(module, hal)
 }
 
+/// One per-instruction trace entry: `(proto index, pc, opcode)`.
+pub type TraceEntry = (u32, u32, u8);
+
+/// Compile and run with per-instruction tracing enabled (VM-SPEC §10.2.3),
+/// returning the outcome and the trace (bounded by `cap`).
+pub fn run_source_traced(src: &str, cap: usize) -> Result<(EmuResult, Vec<TraceEntry>), String> {
+    let module = mtsc_resident::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let mut vm: Vm<Tagged, MockHal> =
+        Vm::new(module, MockHal::new(), Config::default()).map_err(|t| format!("init: {t:?}"))?;
+    vm.enable_trace(cap);
+    vm.start(0).map_err(|t| format!("start: {t:?}"))?;
+    let mut result = None;
+    let mut total_ops = 0u64;
+    let mut trap = None;
+    for _ in 0..1_000_000u64 {
+        let step = vm.run_slice();
+        total_ops += vm.ops_last_slice();
+        match step {
+            Slice::Done(v) => {
+                if v.tag() == Tag::Number {
+                    result = Some(v.as_number());
+                }
+                break;
+            }
+            Slice::Yielded => {}
+            Slice::Awaiting(_) => {
+                trap = Some("await".into());
+                break;
+            }
+            Slice::Trap(t) => {
+                trap = Some(format!("{t:?}"));
+                break;
+            }
+        }
+    }
+    let trace = vm.trace().to_vec();
+    let hal = vm.host();
+    let res = EmuResult {
+        result,
+        console: hal.console.iter().map(format_console).collect(),
+        hal_calls: hal.calls.clone(),
+        gpio_writes: hal.gpio_writes.clone(),
+        pwm_writes: hal.pwm_writes.clone(),
+        pin_modes: hal.pin_modes.clone(),
+        i2c_writes: hal.i2c_writes.clone(),
+        spi_writes: hal.spi_writes.clone(),
+        uart_writes: hal.uart_writes.clone(),
+        i2c_config: hal.i2c_config.clone(),
+        spi_config: hal.spi_config.clone(),
+        uart_config: hal.uart_config.clone(),
+        delay_total_ms: hal.delay_total_ms,
+        ops: total_ops,
+        trap,
+    };
+    Ok((res, trace))
+}
+
+/// Run the same program under **both** value representations (NaN-box and
+/// tagged) and return the two outcomes plus whether they are observationally
+/// identical (VM-SPEC §6.4). Used to enforce cross-representation equivalence.
+pub fn run_source_both(src: &str) -> Result<(EmuResult, EmuResult, bool), String> {
+    let module = mtsc_resident::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let tagged = run_module_v::<mtsc_value::Tagged>(module.clone(), MockHal::new())?;
+    let nanbox = run_module_v::<mtsc_value::NanBox>(module, MockHal::new())?;
+    let same = tagged.result == nanbox.result
+        && tagged.console == nanbox.console
+        && tagged.pwm_writes == nanbox.pwm_writes
+        && tagged.gpio_writes == nanbox.gpio_writes
+        && tagged.trap == nanbox.trap;
+    Ok((tagged, nanbox, same))
+}
+
 /// Compile and run a multi-file program: `main` plus a set of importable
 /// modules keyed by their import path (e.g. `"./pwmled"`).
 pub fn run_files(main: &str, modules: &[(&str, &str)]) -> Result<EmuResult, String> {
@@ -92,9 +164,19 @@ pub fn run_files(main: &str, modules: &[(&str, &str)]) -> Result<EmuResult, Stri
     run_module(module, MockHal::new())
 }
 
+/// Run a module under the default (tagged) representation.
 fn run_module(module: mtsc_core::Module, hal: MockHal) -> Result<EmuResult, String> {
+    run_module_v::<Tagged>(module, hal)
+}
+
+/// Run a module under a chosen value representation `V` (VM-SPEC §6: the engine
+/// is generic over the representation; both MUST be observationally identical).
+fn run_module_v<V: ValueRepr>(
+    module: mtsc_core::Module,
+    hal: MockHal,
+) -> Result<EmuResult, String> {
     let cfg = Config::default();
-    let mut vm: Vm<Tagged, MockHal> =
+    let mut vm: Vm<V, MockHal> =
         Vm::new(module, hal, cfg).map_err(|t| format!("vm init trap: {t:?}"))?;
     vm.start(0).map_err(|t| format!("start trap: {t:?}"))?;
 

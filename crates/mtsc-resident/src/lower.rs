@@ -148,6 +148,12 @@ impl<'a> Lower<'a> {
         }
     }
     fn alloc_local(&mut self, name: String) -> Result<u8, CompileError> {
+        if is_reserved(&name) {
+            return Err(CompileError::new_owned(
+                alloc::format!("'{name}' is a reserved name and cannot be declared"),
+                Pos::default(),
+            ));
+        }
         if self.locals_top >= REG_LIMIT {
             return Err(CompileError::new("too many local variables", Pos::default()));
         }
@@ -536,6 +542,12 @@ pub fn lower_program(stmts: &[Stmt]) -> Result<Module, CompileError> {
     // Hoist function and class prototype indices.
     for s in stmts {
         match s {
+            Stmt::Function { name, .. } | Stmt::Class { name, .. } if is_reserved(name) => {
+                return Err(CompileError::new_owned(
+                    alloc::format!("'{name}' is a reserved name and cannot be declared"),
+                    Pos::default(),
+                ));
+            }
             Stmt::Function { name, .. } => {
                 let idx = c.reserve_proto();
                 c.funcs.push((name.clone(), idx));
@@ -603,6 +615,26 @@ pub fn lower_program(stmts: &[Stmt]) -> Result<Module, CompileError> {
         module.protos.push(p.expect("every reserved prototype is lowered"));
     }
     Ok(module)
+}
+
+/// Reserved module/namespace names a program may import but MUST NOT declare or
+/// shadow (SYS-SPEC §2.5).
+fn is_reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "board"
+            | "digitalio"
+            | "busio"
+            | "analogio"
+            | "pwmio"
+            | "microcontroller"
+            | "machine"
+            | "os"
+            | "time"
+            | "random"
+            | "json"
+            | "struct"
+    )
 }
 
 /// Board pin-name constants usable in source without declaration (RP2040 Pico).

@@ -3,8 +3,9 @@
 //! A single place to run the cross-cutting developer commands so contributors
 //! invoke one tool. Each subcommand shells out to the underlying utility.
 //!
-//! Usage: `cargo xtask <fmt|lint|spell|ci|deps|uf2>`
+//! Usage: `cargo xtask <fmt|lint|spell|ci|deps|uf2|caps>`
 
+mod caps;
 mod uf2;
 
 use std::process::{Command, ExitCode};
@@ -126,6 +127,7 @@ fn main() -> ExitCode {
         "deps" => cmd_deps(),
         "ci" => cmd_ci(),
         "uf2" => uf2::run(&args[1..]),
+        "caps" => caps::run(&args[1..]),
         other => {
             eprintln!("unknown subcommand: {other}");
             eprintln!("usage: cargo xtask <fmt|lint|spell|ci|deps|uf2>");

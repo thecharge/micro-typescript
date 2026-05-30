@@ -112,6 +112,10 @@ pub struct Vm<V: ValueRepr, H: Host<V>> {
     pending_resume: Option<usize>,
     stats: MemStats,
     ops_this_slice: u64,
+    /// Per-instruction trace `(proto, pc, opcode)`, recorded when enabled and
+    /// bounded by `trace_cap` (emulator/debugger support, VM-SPEC §10.2.3).
+    trace: Vec<(u32, u32, u8)>,
+    trace_cap: usize,
 }
 
 impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
@@ -129,6 +133,8 @@ impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
             pending_resume: None,
             stats: MemStats::default(),
             ops_this_slice: 0,
+            trace: Vec::new(),
+            trace_cap: 0,
         };
         let _ = &mut vm.host;
         Ok(vm)
@@ -195,6 +201,16 @@ impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
         self.host
     }
 
+    /// Enable per-instruction tracing, recording up to `cap` entries.
+    pub fn enable_trace(&mut self, cap: usize) {
+        self.trace_cap = cap;
+        self.trace.clear();
+    }
+    /// The recorded trace `(proto, pc, opcode)` (empty unless tracing enabled).
+    pub fn trace(&self) -> &[(u32, u32, u8)] {
+        &self.trace
+    }
+
     /// Memory instrumentation snapshot (§10.2.6).
     pub fn stats(&self) -> MemStats {
         let mut s = self.stats;
@@ -251,6 +267,10 @@ impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
                 };
             // Advance pc past this instruction (jumps overwrite below).
             self.frames.last_mut().expect("frame exists").pc = pc + 1;
+
+            if self.trace.len() < self.trace_cap {
+                self.trace.push((proto_idx, pc as u32, instr.raw_op()));
+            }
 
             match self.exec(instr, base) {
                 Ok(Step::Next) => {}

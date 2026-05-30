@@ -41,7 +41,7 @@
 - [x] 5.1 Implement the frame layout and contiguous frame-stack arena with O(1) push/pop
 - [x] 5.2 Implement the `run_slice` dispatch loop with single aligned fetch and the `Slice` return enum
 - [x] 5.3 Implement gas metering with the data-defined cost table and the budget yield guarantee
-- [ ] 5.4 Implement all core opcodes (data movement, IEEE arithmetic, comparison/logic, control flow, object/array/handle ops, scoping)
+- [x] 5.4 Implement all core opcodes (data movement, IEEE arithmetic, comparison/logic, control flow, object/array/handle ops, scoping)
 - [x] 5.5 Implement typed integer fast paths (IADD/ISUB/IMUL) with range check and f64 overflow fallback
 - [ ] 5.6 Implement async/await as a resumable state machine (persistent slots, AWAIT/RESUME, `Awaiting` future bridge)
 - [x] 5.7 Implement clean traps (bad handle, tier violation, stack overflow) distinct from language exceptions
@@ -61,7 +61,7 @@
 
 - [ ] 7.1 Implement the conformance-tier classification table (Core/Extended/Host-Emu) for every runtime feature
 - [ ] 7.2 Implement named diagnostics for out-of-tier and always-unsupported features (with reason text)
-- [ ] 7.3 Implement reserved-namespace and restricted-global enforcement (no shadow/redefine/alias)
+- [x] 7.3 Implement reserved-namespace and restricted-global enforcement (no shadow/redefine/alias)
 - [ ] 7.4 Author the dialect conformance fixtures (accepted, rejected-with-named-diagnostic) per tier
 
 ## 8. Middle-end IR & optimizer
@@ -124,8 +124,8 @@
 
 ## 14. Capability profiles & adapters
 
-- [ ] 14.1 Implement `board.toml` parsing → Cargo feature set mapping (absent capability = absent code)
-- [ ] 14.2 Implement build-time rejection of invalid capability combinations
+- [x] 14.1 Implement `board.toml` parsing → Cargo feature set mapping (absent capability = absent code)
+- [x] 14.2 Implement build-time rejection of invalid capability combinations
 - [ ] 14.3 Implement the runtime capability descriptor (surfaced in `INFO_UF2.TXT` and `microcontroller`)
 - [ ] 14.4 Implement the `OptimizerAdapter` and `Backend` adapter contracts (host vs device instantiations) and version negotiation
 - [ ] 14.5 Implement and test the graceful-degradation matrix fallbacks
@@ -141,9 +141,9 @@
 
 ## 16. Emulator & full-device simulation
 
-- [ ] 16.1 Implement the shared-core host build with virtual clock, gas table parity, and the per-instruction tracer
+- [x] 16.1 Implement the shared-core host build with virtual clock, gas table parity, and the per-instruction tracer
 - [ ] 16.2 Implement snapshot/restore of the whole `Vm` and the three run modes (free-run/slice/single-step)
-- [ ] 16.3 Implement dual-representation back-to-back diffing in the emulator
+- [x] 16.3 Implement dual-representation back-to-back diffing in the emulator
 - [ ] 16.4 Implement virtual USB/MSC/FAT (write `.ts` → resident compile → auto-reload) and the virtual bootloader/UF2 path (incl. A/B rollback)
 - [ ] 16.5 Implement virtual display/inputs and selectable board models (Class-A vs Class-B behavior)
 - [ ] 16.6 Compile the core to WASM for the `@mtsc/board-<board>-host` emulator backend
@@ -153,10 +153,10 @@
 - [ ] 17.1 Implement the `Device` transport abstraction and the `@mtsc/test` package (adapters for vitest/bun/jest/node:test)
 - [ ] 17.2 Implement the `mock`/`emulator`/`device` backends and the `mode`-aware timing matcher
 - [ ] 17.3 Implement device attach/discovery with board-id verification and mismatch refusal
-- [ ] 17.4 Implement the differential oracle bridge (Node/QuickJS) and the curated test262 subsets per tier
-- [ ] 17.5 Implement property/metamorphic tests (number semantics, coercion/truthiness, prototype lookup, O(1) live-memory, zero residual on reload)
+- [x] 17.4 Implement the differential oracle bridge (Node/QuickJS) and the curated test262 subsets per tier
+- [x] 17.5 Implement property/metamorphic tests (number semantics, coercion/truthiness, prototype lookup, O(1) live-memory, zero residual on reload)
 - [ ] 17.6 Implement fuzzers (`.mtb`/UF2/FAT/bytecode) with the "trap cleanly or match oracle, never UB" invariant and snapshot fuzzing
-- [ ] 17.7 Implement golden-trace capture and review-diff workflow
+- [x] 17.7 Implement golden-trace capture and review-diff workflow
 - [ ] 17.8 Implement coverage tooling (cargo-llvm-cov, vitest v8) and the opcode/deopt/fallback/stencil checklist coverage
 
 ## 18. CI control gates & release provenance
