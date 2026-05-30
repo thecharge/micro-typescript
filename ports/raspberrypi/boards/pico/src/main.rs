@@ -4,8 +4,9 @@
 //! on the drive; the board compiles the TypeScript on-chip and runs it, with a
 //! **real HAL**: GPIO (any pin), PWM (LED), ADC + temperature sensor, delay/now,
 //! and `serialReadByte` for host→board commands. `console.log` → serial.
-//! `Ctrl-B` (0x02) reboots to BOOTSEL. I2C/SPI/UART configs are accepted; real
-//! bus transfers are the remaining sub-task (reads return 0).
+//! `Ctrl-B` (0x02) reboots to BOOTSEL. I2C/SPI/UART transfers run on real
+//! buses (any bus by number, configurable pins via `i2cConfig`/`spiConfig`/
+//! `uartConfig`); a missing device times out and returns 0 (see `bus.rs`).
 
 #![no_std]
 #![no_main]
@@ -41,6 +42,7 @@ use mtsc_core::{Module, Vm};
 use mtsc_value::{Tag, Tagged, ValueRepr};
 
 mod adc;
+mod bus;
 mod fat12;
 mod gpio;
 
@@ -148,9 +150,63 @@ impl Host<Tagged> for PicoHal {
                     Tagged::from_number(-1.0)
                 }
             }
-            // I2C/SPI/UART configs accepted; real bus transfers are the
-            // remaining sub-task. Reads return 0 so programs run.
-            halop::SPI_XFER | halop::I2C_READ => Tagged::from_number(0.0),
+            halop::I2C_WRITE => {
+                let v = n as u64; // bus*65536 + addr*256 + byte
+                bus::i2c_write(
+                    ((v >> 16) & 0xFF) as usize,
+                    ((v >> 8) & 0xFF) as u8,
+                    (v & 0xFF) as u8,
+                );
+                Tagged::undefined()
+            }
+            halop::I2C_READ => {
+                let v = n as u64; // bus*256 + addr
+                Tagged::from_number(
+                    bus::i2c_read(((v >> 8) & 0xFF) as usize, (v & 0xFF) as u8) as f64
+                )
+            }
+            halop::SPI_XFER => {
+                let v = n as u64; // bus*256 + byte
+                Tagged::from_number(
+                    bus::spi_transfer(((v >> 8) & 0xFF) as usize, (v & 0xFF) as u8) as f64
+                )
+            }
+            halop::UART_WRITE => {
+                let v = n as u64; // port*256 + byte
+                bus::uart_write(((v >> 8) & 0xFF) as usize, (v & 0xFF) as u8);
+                Tagged::undefined()
+            }
+            halop::I2C_CONFIG => {
+                let v = n as u64; // bus*2^40 + sda*2^32 + scl*2^24 + freq
+                bus::i2c_config(
+                    (v >> 40) as usize,
+                    ((v >> 32) & 0xFF) as u8,
+                    ((v >> 24) & 0xFF) as u8,
+                    (v & 0xFF_FFFF) as u32,
+                );
+                Tagged::undefined()
+            }
+            halop::SPI_CONFIG => {
+                let v = n as u64; // bus*2^39 + sck*2^34 + tx*2^29 + rx*2^24 + freq
+                bus::spi_config(
+                    (v >> 39) as usize,
+                    ((v >> 34) & 0x1F) as u8,
+                    ((v >> 29) & 0x1F) as u8,
+                    ((v >> 24) & 0x1F) as u8,
+                    (v & 0xFF_FFFF) as u32,
+                );
+                Tagged::undefined()
+            }
+            halop::UART_CONFIG => {
+                let v = n as u64; // port*2^40 + tx*2^32 + rx*2^24 + baud
+                bus::uart_config(
+                    (v >> 40) as usize,
+                    ((v >> 32) & 0xFF) as u8,
+                    ((v >> 24) & 0xFF) as u8,
+                    (v & 0xFF_FFFF) as u32,
+                );
+                Tagged::undefined()
+            }
             _ => Tagged::undefined(),
         }
     }

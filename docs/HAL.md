@@ -194,8 +194,11 @@ right number for the board you are building for.
 | temperatureC | ✅ | ✅ internal sensor | ✅ internal sensor (IN18) |
 | delay / now | ✅ | ✅ hardware timer | ✅ hardware timer (TIM5) |
 | serialReadByte | ✅ | ✅ USB serial input | ✅ USB serial input |
-| i2c/spi/uart byte ops | ✅ (recorded) | accepted; bus transfers TODO | ✅ register-level (I2C1/SPI1/USART1) |
+| i2c/spi/uart byte ops | ✅ (recorded) | ✅ register-level (I2C0/1, SPI0/1, UART0/1; any bus, configurable pins) | ✅ register-level (I2C1/SPI1/USART1) |
 
-The emulator is the complete, tested reference for every command. The Black Pill
-HAL implements the I2C/SPI/UART buses at the register level (verified at the
-board); on the Pico those buses are the last piece to wire to silicon.
+The emulator is the complete, tested reference for every command. Both boards now
+implement the I2C/SPI/UART buses at the register level — on the Pico you can pick
+any bus by number and choose its pins with `i2cConfig`/`spiConfig`/`uartConfig`
+(defaults: I2C0 GP4/5, SPI0 GP18/19/16, UART0 GP0/1). A missing or stuck device
+times out quickly and returns 0, so the board never hangs. The on-silicon timing
+check for both boards is the remaining hardware step.

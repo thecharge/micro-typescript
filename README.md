@@ -92,8 +92,9 @@ editor’s project so it knows all the commands and that board's pin names.
   functions, recursion, **classes** (`new`, `this`, methods), `import` between
   files, and all the hardware commands.
 - Full hardware command set runs on the emulator; on the Pico, **PWM is wired to
-  the real LED** and the other commands run (silicon wiring for I2C/SPI/UART is
-  the next step).
+  the real LED**, GPIO/ADC/temperature/delay work on real pins, and the
+  **I2C/SPI/UART buses are wired at the register level** (any bus by number, with
+  pins you can pick from TypeScript). On-silicon timing is the remaining check.
 - A host **emulator** that runs the exact same engine, for fast tests.
 
 ## What is not done yet (being honest)
@@ -105,7 +106,8 @@ temperature, PWM, I2C/SPI/UART) and a USB MSC+CDC drive; it is verified on the
 host/emulator (including NaN-box cross-representation equivalence), but its
 **on-silicon bring-up** (clocks, USB, bus timing) is **not yet verified on a
 physical board** — that hardware acceptance step is the one remaining item.
-On the Pico, the I2C/SPI/UART bus transfers are still being wired to silicon.
+The Pico's I2C/SPI/UART buses are now implemented in firmware too; their
+real-bus timing is likewise pending an on-hardware check.
 Progress is tracked in `openspec/` (this project is spec-driven).
 
 ## Build & test
