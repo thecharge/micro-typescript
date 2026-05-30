@@ -1,0 +1,36 @@
+# Capability profile for the STM32F411 "Black Pill" — SYS-SPEC §6.1.
+[board]
+name = "blackpill"
+vendor = "stm32"
+family_id = 0xdf11        # STM32 DFU (dfu-util) device id class
+arch = "thumbv7em"        # Cortex-M4F, has FPU
+
+[caps]
+value_repr = "nanbox"          # FPU path (VM-SPEC §6.3)
+jit = "none"                   # Class-B: interpreter only (JIT is a follow-up)
+tier = "core"
+fpu = true
+exec_region = "none"
+resident_compiler = true       # compiles TypeScript on-chip
+dynamic_import = false
+
+[memory]
+arena_pool_kb = 0              # handle-table regions used directly (v1)
+heap_kb = 96                   # embedded-alloc global heap (128K SRAM total)
+code_cache_kb = 0
+fs_kb = 64                     # FAT12 RAM disk served over USB-MSC
+
+[peripherals]
+# GPIO (any pin, by port+pin), ADC (incl. internal temperature), PWM on a timer
+# pin, delay/now, and serial input are implemented; I2C/SPI/UART are wired on the
+# default Black-Pill pins.
+gpio = true
+i2c = 1
+spi = 1
+uart = 1
+adc = 1
+pwm = 4
+
+[workflows]
+usb_msc = true                 # editable FAT12 drive
+usb_cdc = true                 # CDC serial console

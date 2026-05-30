@@ -163,19 +163,39 @@ Runnable versions of every example above are in `examples/hal/`. Try one:
 make emu EX=examples/hal/02-pwm-brightness.ts
 ```
 
+## How a pin number is written (per board)
+
+A command like `digitalWrite(pin, level)` carries **one number** for the pin.
+Each board decides what that number means:
+
+- **Pico (RP2040):** the number *is* the GPIO number. `LED` = 25, `A0` = 26.
+- **Black Pill (STM32F411):** ports are letters (A–H), so a pin is encoded as
+  **`port * 16 + pin`**. PA0 = 0, PB0 = 16, PC0 = 32, and the on-board LED
+  **PC13 = 2 × 16 + 13 = 45**. The firmware splits that back into a port and a
+  bit and drives the right GPIO register.
+
+You almost never compute this yourself — you use the **names**. Include the
+board's types file (`ts/types/mtsc.d.ts` for the Pico, `ts/types/blackpill.d.ts`
+for the Black Pill) and write `LED`, `PC13`, `PA0`, … The compiler fills in the
+right number for the board you are building for.
+
+> The on-board LED differs: on the Pico, `digitalWrite(LED, 1)` turns it **on**;
+> on the Black Pill, PC13 is **active-low**, so `digitalWrite(LED, 0)` turns it
+> **on**.
+
 ## What runs where (today)
 
-| Command | Emulator (your PC) | Pico (the chip) |
-|---|---|---|
-| console.log, strings, math, PWM | ✅ | ✅ (PWM drives the real LED) |
-| pinMode / digitalWrite / digitalRead | ✅ | ✅ real, any pin 0–29 |
-| analogRead (ADC) | ✅ (you set the value in tests) | ✅ real (GP26–28) |
-| temperatureC | ✅ | ✅ real (internal sensor) |
-| delay / now | ✅ | ✅ real (hardware timer) |
-| serialReadByte | ✅ | ✅ real (USB serial input) |
-| i2cConfig / spiConfig / uartConfig | ✅ (recorded) | accepted (pins fixed for now) |
-| i2cWriteByte / i2cReadByte / spiTransfer / uartWriteByte | ✅ (recorded) | accepted; real bus transfers are the remaining sub-task (reads return 0) |
+| Command | Emulator (your PC) | Pico (RP2040) | Black Pill (STM32F411) |
+|---|---|---|---|
+| console.log, strings, math | ✅ | ✅ | ✅ |
+| analogWrite (PWM) | ✅ | ✅ real LED | ✅ real on PA0/TIM2; LED (PC13) on/off |
+| pinMode / digitalWrite / digitalRead | ✅ | ✅ any pin 0–29 | ✅ any pin, by port+pin |
+| analogRead (ADC) | ✅ (set in tests) | ✅ (GP26–28) | ✅ (PA0–PA7, PB0/1, PC0–5) |
+| temperatureC | ✅ | ✅ internal sensor | ✅ internal sensor (IN18) |
+| delay / now | ✅ | ✅ hardware timer | ✅ hardware timer (TIM5) |
+| serialReadByte | ✅ | ✅ USB serial input | ✅ USB serial input |
+| i2c/spi/uart byte ops | ✅ (recorded) | accepted; bus transfers TODO | ✅ register-level (I2C1/SPI1/USART1) |
 
-The emulator is the complete, tested reference for every command. On the Pico,
-GPIO, PWM, ADC, temperature, delay/now, and host serial input are real; the
-I2C/SPI/UART **buses** are the last piece to wire to silicon.
+The emulator is the complete, tested reference for every command. The Black Pill
+HAL implements the I2C/SPI/UART buses at the register level (verified at the
+board); on the Pico those buses are the last piece to wire to silicon.

@@ -1,0 +1,42 @@
+[package]
+name = "mtsc-board-blackpill"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "STM32F411 'Black Pill' firmware: runs the mtsc-core interpreter on-chip (Class-B, NaN-box repr, FPU, USB OTG-FS MSC+CDC)"
+
+[[bin]]
+name = "mtsc-board-blackpill"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+panic-halt = "0.2"
+embedded-alloc = "0.6"
+
+# STM32F411 HAL: clocks, USB OTG-FS peripheral wrapper, ADC.
+stm32f4xx-hal = { version = "0.21", features = ["stm32f411", "otg-fs", "usb_fs"] }
+
+# USB stack (composite MSC + CDC), same classes as the Pico port.
+usb-device = "0.3"
+usbd-serial = "0.2"
+usbd-storage = { version = "2.0.0", default-features = false, features = ["bbb", "scsi"] }
+
+# The engine, built with the NaN-box representation (FPU / Class-B silicon).
+mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, features = ["nanbox"] }
+mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["nanbox"] }
+# The on-device TypeScript compiler: the firmware compiles TS source on-chip.
+mtsc-resident = { path = "../../../../crates/mtsc-resident" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 2
+
+# Detach from the host workspace: this crate is built only for thumbv7em.
+[workspace]

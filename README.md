@@ -1,11 +1,12 @@
 # MTSC-1 — write TypeScript, run it on a tiny chip
 
-MTSC-1 lets you write **TypeScript** and run it on a small microcontroller
-(right now: the Raspberry Pi Pico / RP2040). You do not need any special tools.
-You plug the board into your computer. It shows up like a **USB stick**. You
-open a file, change it, and save. The board reads your code, turns it into a
-tiny program by itself, and runs it. Your code can blink lights, set brightness,
-read sensors, and more.
+MTSC-1 lets you write **TypeScript** and run it on a small microcontroller.
+Two boards work today: the **Raspberry Pi Pico (RP2040)** and the
+**STM32F411 "Black Pill"**. You do not need any special tools. You plug the
+board into your computer. It shows up like a **USB stick**. You open a file,
+change it, and save. The board reads your code, turns it into a tiny program by
+itself, and runs it. Your code can blink lights, set brightness, read sensors,
+and more.
 
 ## The idea in one picture
 
@@ -34,6 +35,18 @@ flowchart LR
    ```bash
    make monitor
    ```
+
+### On a Black Pill (STM32F411) instead
+
+The same workflow, with a different way to put the firmware on:
+
+1. Hold the **BOOT0** button, tap **reset** (or replug), then run `make blackpill-flash`.
+   This uses `dfu-util` — no extra hardware needed.
+2. A USB drive named **MTSCBP** appears with `MAIN.TS` (it uses the pin name
+   `LED` = PC13, the on-board LED). Edit and save; the board recompiles and runs.
+3. `make blackpill-monitor` shows `console.log` output.
+
+Use `ts/types/blackpill.d.ts` in your editor for the Black Pill's pin names.
 
 No board? Run the same TypeScript on your computer:
 ```bash
@@ -64,7 +77,8 @@ A full list of hardware commands (with one example each) is in
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | How the whole thing works inside (with diagrams) |
 | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**   | How to build, test, and add a new board |
 
-Put `ts/types/mtsc.d.ts` in your editor’s project so it knows all the commands.
+Put `ts/types/mtsc.d.ts` (Pico) or `ts/types/blackpill.d.ts` (Black Pill) in your
+editor’s project so it knows all the commands and that board's pin names.
 
 ## What is real today
 
@@ -80,7 +94,10 @@ Put `ts/types/mtsc.d.ts` in your editor’s project so it knows all the commands
 ## What is not done yet (being honest)
 
 Full TypeScript *type checking* (types are accepted but not checked yet), a JIT,
-rich strings/arrays, and more chips (ESP32, STM32, RP2350). Progress is tracked
+rich strings/arrays, and more chips (ESP32, RP2350). The STM32 Black Pill
+firmware is complete and builds, including a register-level HAL (GPIO, ADC +
+temperature, PWM, I2C/SPI/UART) and a USB MSC+CDC drive; its on-silicon
+bring-up (clocks, USB, bus timing) is verified at the board. Progress is tracked
 in `openspec/` (this project is spec-driven).
 
 ## Build & test

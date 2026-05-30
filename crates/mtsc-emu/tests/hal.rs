@@ -1,6 +1,6 @@
 //! One test per HAL built-in, plus strings — all via TypeScript source.
 
-use mtsc_emu::{run_source, run_source_on};
+use mtsc_emu::{run_source, run_source_for, run_source_on, Board};
 use mtsc_hal::MockHal;
 
 #[test]
@@ -113,7 +113,8 @@ fn control_loop_reacts_to_host_bytes() {
     let mut hal = mtsc_hal::MockHal::new();
     hal.temperature_c = 28.5;
     hal.serial_input = vec![b'1', b't', b'0']; // on, temperature, off
-    let r = run_source_on(src, hal).unwrap();
+                                               // Uses the `LED` pin name → compile for the Pico board (LED=25).
+    let r = run_source_for(src, Board::Pico, hal).unwrap();
     assert_eq!(
         r.console,
         vec!["LED on".to_string(), "temp=28.5".to_string(), "LED off".to_string()]

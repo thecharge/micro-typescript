@@ -8,6 +8,7 @@ Cargo.lock
 # Device build artifacts
 *.uf2
 *.elf
+*.bin
 ports/**/Cargo.lock
 
 # Generated FAT disk image (built by tools/mkfatimg.py)

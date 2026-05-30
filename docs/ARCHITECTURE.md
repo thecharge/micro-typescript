@@ -84,11 +84,36 @@ counting. There is no surprise "stop the world" pause.
 ```mermaid
 flowchart LR
     CORE["Same engine code (mtsc-core)"] --> PC["On your PC: emulator + MockHal"]
-    CORE --> CHIP["On the Pico: real HAL + USB"]
+    CORE --> PICO["On the Pico: real HAL + USB (tagged values)"]
+    CORE --> BP["On the Black Pill: real HAL + USB (NaN-box values, FPU)"]
 ```
 
-Because the PC and the chip run the **same** engine, if it works in the emulator
-it behaves the same on the board (except real-world timing).
+Because the PC and the chips run the **same** engine, if it works in the emulator
+it behaves the same on the board (except real-world timing). The two chips even
+store numbers differently — the Pico has no FPU and uses the *tagged*
+representation, the Black Pill has an FPU and uses *NaN-box* — and the project
+guarantees both give identical results (a test runs every program both ways).
+
+## One engine, many boards (the ports idea)
+
+The engine, the dialect, and the TypeScript compiler never change per board.
+Only a thin firmware layer does. Two things vary per board:
+
+1. **The HAL** — how `digitalWrite`, `analogRead`, etc. actually touch the
+   silicon. The Pico writes RP2040 registers; the Black Pill writes STM32
+   registers. Same commands, different wires.
+2. **The pin names** — `LED`, `A0`, `PC13`. These are a small map passed *into*
+   the compiler (`compile_with_board`), so the same source compiles for either
+   board with the right pin numbers. No board can quietly change the language.
+
+```mermaid
+flowchart TD
+    SRC["Your MAIN.TS"] --> CMP["mtsc-resident compiler"]
+    PINS["Board pin map (pico() or blackpill())"] --> CMP
+    CMP --> BC["Bytecode (.mtb)"]
+    BC --> VM["Same VM"]
+    VM --> HAL["Board HAL: Pico registers OR STM32 registers"]
+```
 
 ## Where the code lives
 
@@ -100,7 +125,8 @@ crates/mtsc-resident the TypeScript compiler (runs on PC and chip)
 crates/mtsc-hal     the hardware commands + MockHal
 crates/mtsc-emu     run TypeScript on your PC
 crates/mtsc-boot    UF2 (the firmware file format)
-ports/.../pico      the Pico firmware (USB drive, serial, pins)
+ports/raspberrypi/boards/pico    the Pico firmware (USB drive, serial, pins)
+ports/stm32/boards/blackpill     the STM32F411 Black Pill firmware (DFU, USB, HAL)
 tools/              helper scripts (uf2, disk image, serial)
 examples/           example programs
 docs/               these guides

@@ -50,7 +50,7 @@ output goes to the USB serial port (/dev/ttyACM0, or: make monitor).
 """
 
 
-def boot_sector() -> bytes:
+def boot_sector(total_sectors: int = TOTAL_SECTORS, label: bytes = LABEL) -> bytes:
     b = bytearray(SECTOR)
     b[0:3] = b"\xeb\x3c\x90"                 # jmp
     b[3:11] = b"MSWIN4.1"                    # OEM
@@ -59,7 +59,7 @@ def boot_sector() -> bytes:
     struct.pack_into("<H", b, 14, RESERVED)  # reserved sectors
     b[16] = NUM_FATS                         # number of FATs
     struct.pack_into("<H", b, 17, ROOT_ENTRIES)
-    struct.pack_into("<H", b, 19, TOTAL_SECTORS)
+    struct.pack_into("<H", b, 19, total_sectors)
     b[21] = 0xF8                             # media descriptor
     struct.pack_into("<H", b, 22, SEC_PER_FAT)
     struct.pack_into("<H", b, 24, 1)         # sectors/track
@@ -69,7 +69,7 @@ def boot_sector() -> bytes:
     b[36] = 0x80                             # drive number
     b[38] = 0x29                             # extended boot signature
     struct.pack_into("<I", b, 39, 0x1234_5678)  # volume id
-    b[43:54] = LABEL
+    b[43:54] = label
     b[54:62] = b"FAT12   "
     b[510] = 0x55
     b[511] = 0xAA
@@ -104,34 +104,72 @@ def build_fat(chains) -> bytes:
     return bytes(fat)
 
 
+BLACKPILL_README = b"""MTSC-1 Black Pill (STM32F411) - edit TypeScript, drive the LED.
+
+  PWMLED.TS  a class (PwmLed) over the built-in analogWrite(pin, duty)
+  MAIN.TS    breathes PA0 (TIM2_CH1) and blinks the on-board LED (PC13)
+
+Edit MAIN.TS and SAVE. The board recompiles on-chip and runs it. The pin
+names LED (=PC13) and PA0 resolve for this board. console.log output goes
+to the USB serial port (/dev/ttyACM0, or: make blackpill-monitor).
+"""
+
+
+def _profile(board: str):
+    """Return (out_path, total_sectors, label, main_ts, readme) for a board."""
+    if board == "blackpill":
+        return (
+            "ports/stm32/boards/blackpill/disk.img",
+            64,  # 32 KiB
+            b"MTSCBP     ",
+            _read("examples/board/blackpill-main.ts"),
+            BLACKPILL_README,
+        )
+    # default: pico
+    return (
+        "ports/raspberrypi/boards/pico/disk.img",
+        TOTAL_SECTORS,
+        LABEL,
+        MAIN_TS,
+        README,
+    )
+
+
 def main() -> int:
-    out_path = sys.argv[1] if len(sys.argv) > 1 else "ports/raspberrypi/boards/pico/disk.img"
+    args = [a for a in sys.argv[1:]]
+    board = "pico"
+    if "--board" in args:
+        i = args.index("--board")
+        board = args[i + 1]
+        del args[i : i + 2]
+    default_out, total_sectors, label, main_ts, readme = _profile(board)
+    out_path = args[0] if args else default_out
 
     # cluster 2 = MAIN.TS, cluster 3 = PWMLED.TS, cluster 4 = README.TXT
-    for name, data in (("MAIN.TS", MAIN_TS), ("PWMLED.TS", PWMLED_TS), ("README", README)):
+    for name, data in (("MAIN.TS", main_ts), ("PWMLED.TS", PWMLED_TS), ("README", readme)):
         assert len(data) <= SECTOR, f"{name} exceeds one 512B cluster ({len(data)} bytes)"
     fat = build_fat({2: 0xFFF, 3: 0xFFF, 4: 0xFFF})
 
     root = bytearray()
-    root += dir_entry(LABEL, 0x08, 0, 0)  # volume label
-    root += dir_entry(b"MAIN    TS ", 0x20, 2, len(MAIN_TS))
+    root += dir_entry(label, 0x08, 0, 0)  # volume label
+    root += dir_entry(b"MAIN    TS ", 0x20, 2, len(main_ts))
     root += dir_entry(b"PWMLED  TS ", 0x20, 3, len(PWMLED_TS))
-    root += dir_entry(b"README  TXT", 0x20, 4, len(README))
+    root += dir_entry(b"README  TXT", 0x20, 4, len(readme))
     root = root.ljust(ROOT_SECTORS * SECTOR, b"\x00")
 
-    img = bytearray(TOTAL_SECTORS * SECTOR)
-    img[0:SECTOR] = boot_sector()
+    img = bytearray(total_sectors * SECTOR)
+    img[0:SECTOR] = boot_sector(total_sectors, label)
     img[RESERVED * SECTOR : (RESERVED + 1) * SECTOR] = fat
     img[(RESERVED + 1) * SECTOR : (RESERVED + 2) * SECTOR] = fat
     img[3 * SECTOR : 3 * SECTOR + len(root)] = root
     # cluster N data at sector DATA_START + (N-2)
-    img[4 * SECTOR : 4 * SECTOR + len(MAIN_TS)] = MAIN_TS
+    img[4 * SECTOR : 4 * SECTOR + len(main_ts)] = main_ts
     img[5 * SECTOR : 5 * SECTOR + len(PWMLED_TS)] = PWMLED_TS
-    img[6 * SECTOR : 6 * SECTOR + len(README)] = README
+    img[6 * SECTOR : 6 * SECTOR + len(readme)] = readme
 
     with open(out_path, "wb") as f:
         f.write(img)
-    print(f"wrote {out_path} ({len(img)} bytes), data_start_sector={DATA_START}")
+    print(f"wrote {out_path} ({len(img)} bytes), board={board}, data_start_sector={DATA_START}")
     return 0
 
 

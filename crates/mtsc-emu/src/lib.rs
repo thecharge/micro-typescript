@@ -71,6 +71,25 @@ fn format_number(n: f64) -> String {
     }
 }
 
+/// A board whose pin-name constants (e.g. `LED`, `PC13`) a program may use.
+/// `None` is "no board" — only numeric pins resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Board {
+    /// Raspberry Pi Pico (RP2040): `LED`=25, `A0`=26…
+    Pico,
+    /// STM32F411 "Black Pill": `LED`=PC13=45, `PA0`=0, `PC13`=45…
+    BlackPill,
+}
+
+impl Board {
+    fn pins(self) -> mtsc_resident::BoardPins {
+        match self {
+            Board::Pico => mtsc_resident::pins::pico(),
+            Board::BlackPill => mtsc_resident::pins::blackpill(),
+        }
+    }
+}
+
 /// Compile and run MTSC-TS source, returning the observable outcome.
 pub fn run_source(src: &str) -> Result<EmuResult, String> {
     run_source_on(src, MockHal::new())
@@ -80,6 +99,33 @@ pub fn run_source(src: &str) -> Result<EmuResult, String> {
 pub fn run_source_on(src: &str, hal: MockHal) -> Result<EmuResult, String> {
     let module = mtsc_resident::compile(src).map_err(|e| format!("compile error: {e}"))?;
     run_module(module, hal)
+}
+
+/// Compile and run a program *for a specific board*, so its pin-name constants
+/// (e.g. a Black-Pill program using `digitalWrite(LED, 0)`) resolve to that
+/// board's encoding. The HAL trace records the encoded pin number.
+pub fn run_source_for(src: &str, board: Board, hal: MockHal) -> Result<EmuResult, String> {
+    let module = mtsc_resident::compile_with_board(src, &mut |_| None, &board.pins())
+        .map_err(|e| format!("compile error: {e}"))?;
+    run_module(module, hal)
+}
+
+/// Run a board program under both value representations, returning whether they
+/// are observationally identical (VM-SPEC §6.4).
+pub fn run_source_both_for(
+    src: &str,
+    board: Board,
+) -> Result<(EmuResult, EmuResult, bool), String> {
+    let module = mtsc_resident::compile_with_board(src, &mut |_| None, &board.pins())
+        .map_err(|e| format!("compile error: {e}"))?;
+    let tagged = run_module_v::<mtsc_value::Tagged>(module.clone(), MockHal::new())?;
+    let nanbox = run_module_v::<mtsc_value::NanBox>(module, MockHal::new())?;
+    let same = tagged.result == nanbox.result
+        && tagged.console == nanbox.console
+        && tagged.pwm_writes == nanbox.pwm_writes
+        && tagged.gpio_writes == nanbox.gpio_writes
+        && tagged.trap == nanbox.trap;
+    Ok((tagged, nanbox, same))
 }
 
 /// One per-instruction trace entry: `(proto index, pc, opcode)`.

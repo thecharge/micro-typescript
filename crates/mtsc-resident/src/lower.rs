@@ -17,6 +17,7 @@ use mtsc_core::module::{Const, Module, Proto, ReprMode, Tier};
 
 use crate::ast::{BinOp, Expr, LogicOp, Method, Stmt, UnOp};
 use crate::error::{CompileError, Pos};
+use crate::BoardPins;
 
 /// Register addressing limit: an `RK` C-operand uses a 7-bit register index, so
 /// keep all registers below 128 (a program needing more is rejected cleanly).
@@ -30,22 +31,24 @@ struct ClassInfo {
 }
 
 /// Shared compilation state across all prototypes.
-struct Compiler {
+struct Compiler<'b> {
     consts: Vec<Const>,
     strings: Vec<String>,
     protos: Vec<Option<Proto>>,
     funcs: Vec<(String, u32)>,
     classes: Vec<ClassInfo>,
+    board: &'b BoardPins,
 }
 
-impl Compiler {
-    fn new() -> Self {
+impl<'b> Compiler<'b> {
+    fn new(board: &'b BoardPins) -> Self {
         Compiler {
             consts: Vec::new(),
             strings: Vec::new(),
             protos: Vec::new(),
             funcs: Vec::new(),
             classes: Vec::new(),
+            board,
         }
     }
 
@@ -100,8 +103,8 @@ impl Compiler {
 }
 
 /// Per-prototype lowerer.
-struct Lower<'a> {
-    c: &'a mut Compiler,
+struct Lower<'a, 'b> {
+    c: &'a mut Compiler<'b>,
     code: Vec<Instr>,
     scopes: Vec<Vec<(String, u8)>>,
     locals_top: u16,
@@ -110,8 +113,8 @@ struct Lower<'a> {
     has_this: bool,
 }
 
-impl<'a> Lower<'a> {
-    fn new(c: &'a mut Compiler, has_this: bool) -> Self {
+impl<'a, 'b> Lower<'a, 'b> {
+    fn new(c: &'a mut Compiler<'b>, has_this: bool) -> Self {
         Lower {
             c,
             code: Vec::new(),
@@ -294,7 +297,7 @@ impl<'a> Lower<'a> {
                     if r != dst {
                         self.emit(Instr::abc(Op::Move, dst, r as u16, 0));
                     }
-                } else if let Some(n) = board_const(name) {
+                } else if let Some(n) = self.c.board.get(name) {
                     // Board pin constants (e.g. LED) usable without declaration.
                     let k = self.konst(n);
                     self.emit(Instr::abx(Op::LoadK, dst, k));
@@ -535,8 +538,8 @@ impl<'a> Lower<'a> {
 
 /// Lower a merged statement list (imported declarations followed by the main
 /// program) to a runnable [`Module`] whose entry prototype is index 0.
-pub fn lower_program(stmts: &[Stmt]) -> Result<Module, CompileError> {
-    let mut c = Compiler::new();
+pub fn lower_program(stmts: &[Stmt], board: &BoardPins) -> Result<Module, CompileError> {
+    let mut c = Compiler::new(board);
     let _main = c.reserve_proto(); // proto 0 = main
 
     // Hoist function and class prototype indices.
@@ -635,17 +638,6 @@ fn is_reserved(name: &str) -> bool {
             | "json"
             | "struct"
     )
-}
-
-/// Board pin-name constants usable in source without declaration (RP2040 Pico).
-fn board_const(name: &str) -> Option<f64> {
-    Some(match name {
-        "LED" => 25.0,
-        "A0" => 26.0,
-        "A1" => 27.0,
-        "A2" => 28.0,
-        _ => return None,
-    })
 }
 
 /// The HAL built-in functions and how their arguments encode into the single

@@ -87,14 +87,32 @@ flowchart TD
     A["Make a folder ports/<vendor>/boards/<name>"] --> B["board.toml: chip + memory + features"]
     B --> C["pins.csv: pin names"]
     C --> D["board.rs / main.rs: USB, clocks, and the HAL for that chip"]
-    D --> E["Add its pin names to mtsc-resident board_const + a .d.ts"]
+    D --> E["Add a pin map to mtsc-resident::pins + an emulator Board preset + a .d.ts"]
 ```
 
-Today only the Pico (RP2040) is implemented. Adding the RP2350 or an ESP32 means
-writing the HAL for that chip behind the same `HalTrait`.
+Two boards exist today: the **Pico (RP2040)** and the **STM32F411 Black Pill**.
+The Black Pill is the worked example of a *second* chip — see
+`ports/stm32/boards/blackpill`. Adding the RP2350 or an ESP32 is the same shape:
+write that chip's HAL (GPIO/ADC/PWM/timer/USB) and add a pin map.
+
+### Per-board pin names (the one shared change)
+
+Pin names are **not** hard-coded to one chip. They live in a small map:
+
+- `crates/mtsc-resident/src/lib.rs` → `pins::pico()` and `pins::blackpill()`.
+- The compiler entry point is `compile_with_board(src, resolver, &BoardPins)`.
+  Each firmware passes its own map; an unknown name is a clean
+  `undefined variable` error, never a silent default.
+- The emulator mirrors this with a `Board` enum (`run_source_for(src, board, …)`)
+  so a Black-Pill program can be compiled and run on your PC.
+- Each board ships a `.d.ts` (`ts/types/blackpill.d.ts`) for editor help.
+
+A pin is just a number to the HAL. The STM32 encodes it as `port*16 + pin`
+(so PC13 = 45); the Pico uses the raw GPIO number.
 
 ## Running the firmware build by hand
 
+Pico:
 ```bash
 cd ports/raspberrypi/boards/pico
 cargo build --release
@@ -103,5 +121,17 @@ make uf2     # turn the ELF into a UF2 file
 make flash   # copy it to a board in BOOTSEL
 ```
 
-The firmware is its own little workspace and only builds for the Pico's CPU, so
-`cargo test --workspace` at the top does **not** try to build it for your PC.
+Black Pill (STM32F411), flashed over DFU:
+```bash
+make blackpill-firmware   # build the ELF (thumbv7em-none-eabihf)
+make blackpill-bin        # llvm-objcopy → raw .bin
+make blackpill-flash      # dfu-util writes it to 0x08000000 (hold BOOT0 + reset first)
+```
+
+Each firmware is its own little workspace and only builds for that chip's CPU, so
+`cargo test --workspace` at the top does **not** try to build them for your PC.
+To check the engine compiles for the Black Pill's CPU:
+```bash
+cargo check -p mtsc-core -p mtsc-resident --target thumbv7em-none-eabihf \
+  --no-default-features --features mtsc-core/nanbox
+```

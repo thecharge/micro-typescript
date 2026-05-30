@@ -1,0 +1,14 @@
+name,port,pin,encoded,adc,pwm,i2c,spi,uart,special
+LED,C,13,45,,,,,,onboard_led_active_low
+PA0,A,0,0,ADC1_IN0,TIM2_CH1,,,,
+PA1,A,1,1,ADC1_IN1,TIM2_CH2,,,,
+PA2,A,2,2,ADC1_IN2,TIM2_CH3,,,USART2_TX,
+PA5,A,5,5,ADC1_IN5,,,SPI1_SCK,,
+PA6,A,6,6,ADC1_IN6,,,SPI1_MISO,,
+PA7,A,7,7,ADC1_IN7,,,SPI1_MOSI,,
+PA9,A,9,9,,,,,USART1_TX,
+PA10,A,10,10,,,,,USART1_RX,
+PB6,B,6,22,,,I2C1_SCL,,,
+PB7,B,7,23,,,I2C1_SDA,,,
+A0,A,0,0,ADC1_IN0,,,,,alias_PA0
+TEMP,,,,ADC1_IN18,,,,,internal_temperature

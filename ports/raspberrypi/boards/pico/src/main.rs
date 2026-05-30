@@ -187,7 +187,8 @@ fn build_module() -> Result<Module, String> {
         fat12::read_file(disk(), &name, &mut s)?;
         Some(s)
     };
-    mtsc_resident::compile_with_resolver(&main_src, &mut resolver).map_err(|e| {
+    let board = mtsc_resident::pins::pico();
+    mtsc_resident::compile_with_board(&main_src, &mut resolver, &board).map_err(|e| {
         let mut m = String::new();
         let _ = write!(m, "{e}");
         m

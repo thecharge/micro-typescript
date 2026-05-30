@@ -28,6 +28,34 @@ The board reboots and enumerates as **two** USB interfaces:
 After the first flash you never need the button again — `make reflash` reboots
 the board to BOOTSEL over USB (it listens for Ctrl-B / 0x02), then flashes.
 
+### 1b. The STM32F411 "Black Pill" (flash over DFU)
+
+The Black Pill has no UF2 bootloader. It uses the chip's built-in **DFU**
+bootloader instead, which `dfu-util` talks to over plain USB — still no extra
+hardware. To enter DFU: **hold BOOT0**, tap **NRST** (reset), then release BOOT0
+(or just hold BOOT0 while plugging in). The board appears as `0483:df11`.
+
+```bash
+make blackpill-flash    # builds firmware → .bin, then dfu-util writes it to 0x08000000
+```
+
+```mermaid
+flowchart LR
+    A[Hold BOOT0 + tap reset] --> B[Board shows up as DFU 0483:df11]
+    B --> C["make blackpill-flash"]
+    C --> D[dfu-util writes firmware to 0x08000000]
+    D --> E[Board reboots: MTSCBP drive + serial appear]
+```
+
+It then enumerates as a drive named **`MTSCBP`** plus a serial console, exactly
+like the Pico. Its `MAIN.TS` uses the pin name `LED` (which is **PC13**, the
+on-board LED — it is *active-low*, so `digitalWrite(LED, 0)` turns it **on**).
+Watch output with `make blackpill-monitor`. If you have an ST-Link instead,
+`make blackpill-flash-stlink` uses `probe-rs`.
+
+> Some Black Pills use an 8 MHz crystal instead of 25 MHz. If USB does not
+> enumerate, change `HSE_HZ` in `ports/stm32/boards/blackpill/src/main.rs`.
+
 ## 2. The edit-on-drive workflow
 
 Open `/media/$USER/MTSCPY`. It contains:

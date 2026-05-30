@@ -105,6 +105,49 @@ reflash: uf2 ## Buttonless: reboot the board to BOOTSEL, then flash the new firm
 	cp $(UF2) "$(RPI_MOUNT)/" && sync
 	@echo "reflashed"
 
+# ---- device (STM32F411 Black Pill) ---------------------------------------
+
+BP_DIR     := ports/stm32/boards/blackpill
+BP_BIN     := mtsc-board-blackpill
+BP_TARGET  := thumbv7em-none-eabihf
+BP_ELF     := $(BP_DIR)/target/$(BP_TARGET)/release/$(BP_BIN)
+BP_RAW     := target/$(BP_BIN).bin
+BP_ADDR    := 0x08000000
+BP_MOUNT   := /media/$(USER)/MTSCBP
+OBJCOPY    := $(shell rustc --print sysroot)/lib/rustlib/$(shell rustc -vV | sed -n 's/host: //p')/bin/llvm-objcopy
+
+.PHONY: blackpill-disk
+blackpill-disk: ## Rebuild the Black Pill USB drive image (FAT12)
+	python3 tools/mkfatimg.py --board blackpill
+
+.PHONY: blackpill-firmware
+blackpill-firmware: blackpill-disk ## Build the STM32F411 firmware (release ELF)
+	cd $(BP_DIR) && cargo build --release
+
+.PHONY: blackpill-bin
+blackpill-bin: blackpill-firmware ## Convert the firmware ELF to a raw .bin
+	@mkdir -p target
+	$(OBJCOPY) -O binary $(BP_ELF) $(BP_RAW)
+	@echo "wrote $(BP_RAW)"
+
+.PHONY: blackpill-flash
+blackpill-flash: blackpill-bin ## Flash over USB DFU (hold BOOT0, tap reset first)
+	@dfu-util -l | grep -q "0483:df11" || { echo "No DFU device. Hold BOOT0, tap NRST, replug."; exit 1; }
+	dfu-util -a 0 -s $(BP_ADDR):leave -D $(BP_RAW)
+	@echo "flashed; the board reboots into firmware"
+
+.PHONY: blackpill-flash-stlink
+blackpill-flash-stlink: blackpill-firmware ## Alternative: flash via ST-Link with probe-rs
+	probe-rs run --chip STM32F411CEUx $(BP_ELF)
+
+.PHONY: blackpill-monitor
+blackpill-monitor: ## Read the Black Pill's USB-CDC serial output (SECONDS=N)
+	python3 tools/devrun.py --port $(PORT) --watch --seconds $(or $(SECONDS),3600)
+
+.PHONY: blackpill-push
+blackpill-push: ## Copy a TS file to the drive as MAIN.TS: make blackpill-push SRC=examples/board/blackpill-main.ts
+	python3 tools/devrun.py --drive "$(BP_MOUNT)" --push $(SRC)
+
 # ---- aggregate -----------------------------------------------------------
 
 .PHONY: ci
