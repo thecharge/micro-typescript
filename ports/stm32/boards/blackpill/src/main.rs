@@ -71,12 +71,15 @@ const PWM_PIN_ENCODED: u8 = 0; // PA0 = TIM2_CH1
 /// mismatch shows up as `device descriptor read/64, error -110` on the host.
 const HSE_MHZ: u32 = 25;
 
-/// Diagnostic mode: bring up **CDC-only** (no mass-storage) with a PC13 LED
-/// heartbeat and a 1 Hz serial counter, skipping the VM. This isolates the USB
-/// clock + OTG core from the composite MSC+CDC endpoint/FIFO budget (the F411
-/// has only 4 endpoints and 1.25 KB of FIFO). Set to `false` for the full
-/// MSC+CDC firmware.
-const DIAG_CDC_ONLY: bool = true;
+/// USB mode select. The STM32F411 OTG-FS has only **4 IN endpoints**, and a
+/// composite MSC+CDC needs all four at once (EP0 + CDC-notify + CDC-data +
+/// MSC-data), which breaks EP0 on this silicon. So this board picks ONE:
+///
+/// * `false` (default) → **MSC drive only** (`MTSCBP`): edit `MAIN.TS` on the
+///   drive, the board recompiles + runs it on save. No serial console.
+/// * `true` → **CDC serial only** ([`run_cdc`]): `console.log` + host control
+///   over `/dev/ttyACM`, program runs on-chip, but no editable drive.
+const CDC_ONLY: bool = false;
 
 #[inline]
 fn disk() -> &'static mut [u8] {
@@ -352,44 +355,78 @@ fn sense_response() -> [u8; 18] {
     b
 }
 
-/// Diagnostic CDC-only loop: blink PC13 (~2 Hz) as a liveness heartbeat and
-/// print a counter over USB-CDC every second. Proves clock + OTG core + CDC
-/// independent of MSC and the VM. Never returns.
-fn diag_cdc(usb_bus: &UsbBusAllocator<UsbBus<USB>>) -> ! {
+/// CDC-only runtime: the STM32F411 OTG-FS has only 4 IN endpoints, and the
+/// composite MSC+CDC needs all four at once (EP0 + CDC-notify + CDC-data +
+/// MSC-data), which breaks EP0 on this silicon. So when `DIAG_CDC_ONLY` is set
+/// we bring up **CDC serial only** (3 endpoints) and run the embedded `MAIN.TS`
+/// on-chip: the LED breathes via PWM, `console.log` streams to the serial port,
+/// and `serialReadByte()` receives host bytes. The drive (MSC) is unavailable
+/// in this mode — edit the program by reflashing or over serial. Never returns.
+fn run_cdc(usb_bus: &UsbBusAllocator<UsbBus<USB>>) -> ! {
     let mut serial = SerialPort::new(usb_bus);
     let mut usb_dev = UsbDeviceBuilder::new(usb_bus, UsbVidPid(0x16c0, 0x27dd))
         .strings(&[StringDescriptors::default()
             .manufacturer("MTSC-1")
-            .product("MTSC-1 BlackPill CDC")
+            .product("MTSC-1 BlackPill")
             .serial_number("MTSCBP01")])
         .unwrap()
         .device_class(usbd_serial::USB_CLASS_CDC)
         .build();
 
-    gpio::set_mode(LED_ENCODED, 1); // PC13 output for the heartbeat
-    let mut last_blink = now_us();
-    let mut last_print = now_us();
-    let mut led = false;
-    let mut n: u32 = 0;
+    let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
+    let mut started = false;
     let mut outbox = String::new();
     let mut out_off = 0usize;
+    let mut last_step = now_us();
 
     loop {
         let now = now_us();
-        let _ = usb_dev.poll(&mut [&mut serial]);
+        let polled = usb_dev.poll(&mut [&mut serial]);
 
-        if now.wrapping_sub(last_blink) >= 250_000 {
-            last_blink = now;
-            led = !led;
-            gpio::write(LED_ENCODED, led); // toggling = firmware alive
+        // Compile + start the embedded MAIN.TS once the host has enumerated us.
+        if !started && usb_dev.state() == UsbDeviceState::Configured {
+            started = true;
+            let (nvm, banner) = make_vm(BlackPillHal::new());
+            vm = nvm;
+            outbox.push_str(&banner);
         }
 
-        if usb_dev.state() == UsbDeviceState::Configured
-            && now.wrapping_sub(last_print) >= 1_000_000
-        {
-            last_print = now;
-            let _ = writeln!(outbox, "MTSC blackpill alive {n}\r");
-            n = n.wrapping_add(1);
+        if polled {
+            let mut scratch = [0u8; 64];
+            if let Ok(count) = serial.read(&mut scratch) {
+                for &b in &scratch[..count] {
+                    if let Some(v) = vm.as_mut() {
+                        v.host_mut().push_rx(b); // deliver to serialReadByte()
+                    }
+                }
+            }
+        }
+
+        if vm.is_some() && now.wrapping_sub(last_step) >= 6_000 {
+            last_step = now;
+            let mut finished = false;
+            if let Some(v) = vm.as_mut() {
+                match v.run_slice() {
+                    Slice::Done(val) => {
+                        if val.tag() == Tag::Number {
+                            let _ = writeln!(v.host_mut().out, "=> {}\r", val.as_number());
+                        }
+                        finished = true;
+                    }
+                    Slice::Trap(t) => {
+                        let _ = writeln!(v.host_mut().out, "trap: {t:?}\r");
+                        finished = true;
+                    }
+                    _ => {}
+                }
+                if !v.host().out.is_empty() {
+                    let s = core::mem::take(&mut v.host_mut().out);
+                    outbox.push_str(&s);
+                }
+            }
+            if finished {
+                vm = None;
+            }
         }
 
         if out_off < outbox.len() {
@@ -441,19 +478,19 @@ fn main() -> ! {
     let usb_bus: UsbBusAllocator<UsbBus<USB>> =
         UsbBus::new(usb, unsafe { &mut *core::ptr::addr_of_mut!(EP_MEMORY) });
 
-    if DIAG_CDC_ONLY {
-        diag_cdc(&usb_bus); // never returns
+    if CDC_ONLY {
+        run_cdc(&usb_bus); // never returns
     }
 
+    // MSC-only: just the mass-storage class (EP0 + bulk IN/OUT = 2 endpoints),
+    // well within the F411's budget. No CDC/serial in this mode.
     let mut scsi = Scsi::new(&usb_bus, 64, 0, [0u8; 512]).expect("scsi");
-    let mut serial = SerialPort::new(&usb_bus);
     let mut usb_dev = UsbDeviceBuilder::new(&usb_bus, UsbVidPid(0x16c0, 0x27dd))
         .strings(&[StringDescriptors::default()
             .manufacturer("MTSC-1")
             .product("MTSC-1 BlackPill")
             .serial_number("MTSCBP01")])
         .unwrap()
-        .composite_with_iads()
         .build();
 
     let mut io = Io::default();
@@ -466,29 +503,16 @@ fn main() -> ! {
     // read our descriptors makes enumeration fail (descriptor read timeout).
     let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
     let mut started = false;
-    let mut outbox = String::new();
-    let mut out_off = 0usize;
 
     loop {
         let now = now_us();
-        let polled = usb_dev.poll(&mut [&mut scsi, &mut serial]);
+        usb_dev.poll(&mut [&mut scsi]);
 
         // Once the host has configured us, run the initial compile (once).
         if !started && usb_dev.state() == UsbDeviceState::Configured {
             started = true;
-            let (nvm, banner) = make_vm(BlackPillHal::new());
+            let (nvm, _banner) = make_vm(BlackPillHal::new());
             vm = nvm;
-            outbox.push_str(&banner);
-        }
-        if polled {
-            let mut scratch = [0u8; 64];
-            if let Ok(count) = serial.read(&mut scratch) {
-                for &b in &scratch[..count] {
-                    if let Some(v) = vm.as_mut() {
-                        v.host_mut().push_rx(b); // deliver to serialReadByte()
-                    }
-                }
-            }
         }
 
         let _ =
@@ -571,13 +595,13 @@ fn main() -> ! {
                 }
             });
 
+        // Host saved a file: recompile + rerun after the write settles.
         if dirty && now.wrapping_sub(last_write_us) > 400_000 {
             dirty = false;
             pwm_set_ch1(0);
             let host = vm.take().map(|v| v.into_host()).unwrap_or_else(BlackPillHal::new);
-            let (nvm, banner) = make_vm(host);
+            let (nvm, _banner) = make_vm(host);
             vm = nvm;
-            outbox.push_str(&banner);
         }
 
         if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {
@@ -585,36 +609,16 @@ fn main() -> ! {
             let mut finished = false;
             if let Some(v) = vm.as_mut() {
                 match v.run_slice() {
-                    Slice::Done(val) => {
-                        if val.tag() == Tag::Number {
-                            let _ = writeln!(v.host_mut().out, "=> {}\r", val.as_number());
-                        }
-                        finished = true;
-                    }
-                    Slice::Trap(t) => {
-                        let _ = writeln!(v.host_mut().out, "trap: {t:?}\r");
-                        finished = true;
-                    }
+                    Slice::Done(_) | Slice::Trap(_) => finished = true,
                     _ => {}
                 }
-                if !v.host().out.is_empty() {
-                    let s = core::mem::take(&mut v.host_mut().out);
-                    outbox.push_str(&s);
-                }
+                // No serial sink in MSC mode: drop console output so the
+                // buffer can't grow without bound on a logging program.
+                v.host_mut().out.clear();
             }
             if finished {
                 vm = None;
             }
-        }
-
-        if out_off < outbox.len() {
-            let bytes = outbox.as_bytes();
-            if let Ok(n) = serial.write(&bytes[out_off..]) {
-                out_off += n;
-            }
-        } else if !outbox.is_empty() {
-            outbox.clear();
-            out_off = 0;
         }
     }
 }

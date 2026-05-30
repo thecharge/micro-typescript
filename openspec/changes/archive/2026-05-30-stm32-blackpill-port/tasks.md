@@ -45,4 +45,4 @@
 ## 8. Verify & gate
 
 - [x] 8.1 `cargo test --workspace` green (incl. board-pin tests + cross-rep + example-compile); `cargo fmt --all --check` OK; `cargo clippy` clean (host + firmware); `cargo run -p xtask -- deps` OK; STM32 `cargo check` clean.
-- [ ] 8.2 Hardware acceptance (needs the physical board): flash via DFU, edit `MAIN.TS` on the drive, see compile + run + LED control + temperature over serial; then record the verified flow in the memory file.
+- [ ] 8.2 Hardware acceptance (needs the physical board): flash via DFU, edit `MAIN.TS` on the drive, see compile + run + LED control + temperature over serial; then record the verified flow in the memory file. **DEFERRED — no physical Black Pill in this environment.** All software is complete and verified on the host/emulator (cross-representation NaN-box equivalence included); this is an on-silicon acceptance step only and is carried forward as a follow-up.

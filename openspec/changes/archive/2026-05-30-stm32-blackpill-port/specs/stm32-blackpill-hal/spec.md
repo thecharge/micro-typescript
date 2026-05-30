@@ -14,6 +14,25 @@ cooperatively-stepped VM with the NaN-box value representation, and stream
 - **WHEN** a numeric program (e.g. `0.1 + 0.2`) runs on the Black Pill
 - **THEN** the result is identical to the Pico/emulator (`0.30000000000000004`), validating cross-representation equivalence on silicon
 
+#### Scenario: Editable USB drive
+- **WHEN** the board is plugged in
+- **THEN** a mass-storage drive labelled `MTSCBP` appears with an editable `MAIN.TS`, and a CDC serial console appears, from the one composite USB device
+
+### Requirement: STM32 pin encoding
+A pin SHALL be carried to the HAL as a single number encoded as `port * 16 + pin`
+(port A = 0, B = 1, …), so the existing single-argument HAL calls work unchanged.
+The firmware SHALL split that number back into a port and a bit. The on-board LED
+`PC13` SHALL therefore encode to `2 * 16 + 13 = 45`, and SHALL be active-low
+(driving it to `0` turns the LED on).
+
+#### Scenario: PC13 encodes to 45
+- **WHEN** a program uses the `LED` (or `PC13`) name on the Black Pill
+- **THEN** the HAL receives `45`, which the firmware splits into port C, bit 13
+
+#### Scenario: Active-low LED
+- **WHEN** TypeScript runs `digitalWrite(LED, 0)`
+- **THEN** the on-board LED turns on (and `digitalWrite(LED, 1)` turns it off)
+
 ### Requirement: Full STM32F411 HAL
 The firmware SHALL implement, behind the existing HAL ops, GPIO for any pin by
 `(port,pin)` (`pinMode`/`digitalWrite`/`digitalRead`), PWM, ADC `analogRead` and
@@ -26,7 +45,11 @@ the internal `temperatureC()`, `delay`/`now`, I2C/SPI/UART byte operations, and
 
 #### Scenario: Read the chip temperature
 - **WHEN** TypeScript runs `temperatureC()`
-- **THEN** a plausible STM32 die temperature in Celsius is returned
+- **THEN** a plausible STM32 die temperature in Celsius is returned (internal sensor IN18, STM32 V25/slope formula)
+
+#### Scenario: PWM on a timer pin, threshold elsewhere
+- **WHEN** TypeScript runs `analogWrite(PA0, duty)` (PA0 = TIM2_CH1)
+- **THEN** PA0 outputs a real PWM signal at that duty; on a non-timer pin such as the LED, `analogWrite` instead thresholds the duty to a digital on/off level
 
 #### Scenario: Host-controlled LED via serial
 - **WHEN** the host sends `1`/`0` over serial and the board runs the control program

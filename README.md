@@ -20,6 +20,10 @@ flowchart LR
     F --> A
 ```
 
+> **New here? Read [docs/START-HERE.md](docs/START-HERE.md) first.** It is a slow,
+> plain-words how-to that walks you through build → flash → run, with every word
+> explained and no jargon.
+
 ## Try it in 3 steps
 
 1. **Put the program on the board.**
@@ -71,6 +75,7 @@ A full list of hardware commands (with one example each) is in
 
 | Read this | To learn |
 |-----------|----------|
+| **[docs/START-HERE.md](docs/START-HERE.md)** | First time? A slow, plain-words how-to: build, flash, and run, step by step |
 | **[docs/USAGE.md](docs/USAGE.md)**       | How to flash, edit on the drive, and watch messages |
 | **[docs/HAL.md](docs/HAL.md)**           | Every hardware command with an example (LED, PWM, sensor, I2C, SPI, UART) |
 | **[docs/DIALECT.md](docs/DIALECT.md)**   | What TypeScript MTSC-1 understands, with examples |
@@ -96,9 +101,12 @@ editor’s project so it knows all the commands and that board's pin names.
 Full TypeScript *type checking* (types are accepted but not checked yet), a JIT,
 rich strings/arrays, and more chips (ESP32, RP2350). The STM32 Black Pill
 firmware is complete and builds, including a register-level HAL (GPIO, ADC +
-temperature, PWM, I2C/SPI/UART) and a USB MSC+CDC drive; its on-silicon
-bring-up (clocks, USB, bus timing) is verified at the board. Progress is tracked
-in `openspec/` (this project is spec-driven).
+temperature, PWM, I2C/SPI/UART) and a USB MSC+CDC drive; it is verified on the
+host/emulator (including NaN-box cross-representation equivalence), but its
+**on-silicon bring-up** (clocks, USB, bus timing) is **not yet verified on a
+physical board** — that hardware acceptance step is the one remaining item.
+On the Pico, the I2C/SPI/UART bus transfers are still being wired to silicon.
+Progress is tracked in `openspec/` (this project is spec-driven).
 
 ## Build & test
 
