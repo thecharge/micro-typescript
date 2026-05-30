@@ -1,3 +1,10 @@
+<!-- Blocker legend (added 2026-05-30 triage; see docs/WORK-BREAKDOWN.md).
+     Tasks with no tag are host-only and startable now.
+     **[HW]**      needs a physical board / bus device / analyzer.
+     **[DECIDE]**  needs a decision before it can be done well (see the doc).
+     **[RESOURCE]** needs a tool/runtime to be installed (Node+tsc, wasm32, …).
+     **[DEP: x]**  best done after task x. -->
+
 ## 1. Workspace & repository scaffolding
 
 - [x] 1.1 Create the Cargo workspace with the three rings (host/shared/device) and empty crate stubs per SYS-SPEC §9 / PORTS-SPEC §2 (`mtsc-core`, `mtsc-value`, `mtsc-mem`, `mtsc-jit`, `mtsc-stencils`, `mtsc-loader`, `mtsc-resident`, `mtsc-runtime`, `mtsc-hal`, `mtsc-fs`, `mtsc-usb`, `mtsc-boot`, `mtsc-bindings`, `mtsc-shared-module`, `mtsc-cli`, `mtsc-frontend`, `mtsc-ir`, `mtsc-opt`, `mtsc-backend`, `mtsc-emu`, `mtsc-conf`, `mtsc-port-unix`)
@@ -53,7 +60,7 @@
 - [x] 6.2 Implement the recursive-descent, operator-precedence parser emitting closed subtrees
 - [ ] 6.3 Implement the bounded window buffer sized by `MAX_NEST` with clean over-depth error and panic-mode recovery
 - [ ] 6.4 Implement the persistent symbol/declaration table (slot ids) and string intern table surviving across windows
-- [ ] 6.5 Integrate the full `tsc` type-check oracle on the host and record public types at window close
+- [ ] 6.5 Integrate the full `tsc` type-check oracle on the host and record public types at window close **[RESOURCE]** (pinned `tsc` on the host; Node is already used by 17.4, so this is setup not a blocker)
 - [ ] 6.6 Implement layout lowering (field order/count/per-field repr tag) and generic erasure to layout
 - [x] 6.7 Implement the resident lightweight device checker (Core dialect local inference) sharing `.mtb` output
 
@@ -80,10 +87,10 @@
 
 - [ ] 9.1 Define the `Backend` trait and the hot-counter promotion mechanism (threshold at gas checks)
 - [ ] 9.2 Implement host-side stencil construction and the per-ISA stencil library packaging (Thumb-2 first)
-- [ ] 9.3 Implement the on-device copy-and-patch baseline JIT (memcpy + hole patching, continuation/tail fall-through)
-- [ ] 9.4 Implement mandatory yield safepoints at back-edges and non-tail calls sharing the interpreter gas counter
-- [ ] 9.5 Implement guards, deopt side tables, and bail-to-interpreter at the matching pc
-- [ ] 9.6 Implement the bounded, LRU-evictable code cache and the executable region/W^X cache-maintenance sequence
+- [ ] 9.3 Implement the on-device copy-and-patch baseline JIT (memcpy + hole patching, continuation/tail fall-through) **[HW][DECIDE]** — no existing board can run it: both Pico and Black Pill have `exec_region = "none"` / `jit = "none"`. Needs a JIT-capable target first (see the DECIDE note in docs/WORK-BREAKDOWN.md: enable an exec region on the Black Pill as the Thumb-2 target, or add an RP2350 port).
+- [ ] 9.4 Implement mandatory yield safepoints at back-edges and non-tail calls sharing the interpreter gas counter **[DEP: 9.7]** (the safepoint logic can be built and tested against the host-AOT path before any on-device JIT)
+- [ ] 9.5 Implement guards, deopt side tables, and bail-to-interpreter at the matching pc **[DEP: 9.7]** (host-AOT first)
+- [ ] 9.6 Implement the bounded, LRU-evictable code cache and the executable region/W^X cache-maintenance sequence **[HW][DECIDE: 9.3]** — W^X/cache-maintenance can only be proven on a board with an executable region
 - [ ] 9.7 Implement the optimizing (Tier 2) path reusing the §8 pipeline (unboxing, IC inlining, LICM) — host-AOT first
 - [ ] 9.8 Add cross-tier differential tests (interpret vs JIT identical output; safepoint-coverage assertion)
 
@@ -110,8 +117,8 @@
 - [ ] 12.2 Implement the single-writer invariant and `@mtsc/storage.remount` ownership flip
 - [x] 12.3 Implement the USB composite MSC + CDC presentation over a `UsbStack` trait
 - [x] 12.4 Implement the UF2 block engine (512-byte self-contained blocks, family-ID gating, blockNo/numBlocks completion) and virtual files
-- [ ] 12.5 Define the `Bootloader` trait and implement dual-bank A/B OTA with verification and rollback
-- [ ] 12.6 Implement boot-mode entry (gesture/software/hold-pin) and the distinct bootloader vs runtime MSC roles
+- [ ] 12.5 Define the `Bootloader` trait and implement dual-bank A/B OTA with verification and rollback **[HW]** (trait + logic can be modelled in the emulator (task 16.4); real flash-bank A/B + rollback proof needs a board)
+- [ ] 12.6 Implement boot-mode entry (gesture/software/hold-pin) and the distinct bootloader vs runtime MSC roles **[HW]** (hold-pin/gesture entry needs a board)
 
 ## 13. Supervisor & device workflow
 
@@ -119,8 +126,8 @@
 - [x] 13.2 Implement compile-on-save (write detection + debounce, resident compile, `.mtb` cache, `compile_out.txt` on failure)
 - [x] 13.3 Implement auto-reload (suspendable, suspended during REPL) and the CDC REPL with a fresh VM
 - [ ] 13.4 Implement safe mode (crash/watchdog/brown-out/crash-loop detection, `safemode.ts`, `safeModeReason`, drive stays mounted)
-- [ ] 13.5 Implement status feedback (LED codes) and output streaming to REPL + `output.txt`
-- [ ] 13.6 Implement the hardware watchdog fed only on executor progress
+- [ ] 13.5 Implement status feedback (LED codes) and output streaming to REPL + `output.txt` — output streaming is host-startable; the **[HW]** LED-code part needs a board to confirm
+- [ ] 13.6 Implement the hardware watchdog fed only on executor progress **[HW]** (the feed-on-progress logic is host-testable; arming a real watchdog + brown-out needs a board)
 
 ## 14. Capability profiles & adapters
 
@@ -146,13 +153,13 @@
 - [x] 16.3 Implement dual-representation back-to-back diffing in the emulator
 - [ ] 16.4 Implement virtual USB/MSC/FAT (write `.ts` → resident compile → auto-reload) and the virtual bootloader/UF2 path (incl. A/B rollback)
 - [ ] 16.5 Implement virtual display/inputs and selectable board models (Class-A vs Class-B behavior)
-- [ ] 16.6 Compile the core to WASM for the `@mtsc/board-<board>-host` emulator backend
+- [ ] 16.6 Compile the core to WASM for the `@mtsc/board-<board>-host` emulator backend **[RESOURCE]** (needs the `wasm32-unknown-unknown` target + a JS glue/harness choice — see the DECIDE note in the doc)
 
 ## 17. Test harness, conformance & assurance
 
 - [ ] 17.1 Implement the `Device` transport abstraction and the `@mtsc/test` package (adapters for vitest/bun/jest/node:test)
-- [ ] 17.2 Implement the `mock`/`emulator`/`device` backends and the `mode`-aware timing matcher
-- [ ] 17.3 Implement device attach/discovery with board-id verification and mismatch refusal
+- [ ] 17.2 Implement the `mock`/`emulator`/`device` backends and the `mode`-aware timing matcher — `mock`/`emulator` are host-startable; the **[HW]** `device` backend needs a board
+- [ ] 17.3 Implement device attach/discovery with board-id verification and mismatch refusal **[HW]** (needs a board on USB to test attach/mismatch)
 - [x] 17.4 Implement the differential oracle bridge (Node/QuickJS) and the curated test262 subsets per tier
 - [x] 17.5 Implement property/metamorphic tests (number semantics, coercion/truthiness, prototype lookup, O(1) live-memory, zero residual on reload)
 - [ ] 17.6 Implement fuzzers (`.mtb`/UF2/FAT/bytecode) with the "trap cleanly or match oracle, never UB" invariant and snapshot fuzzing
@@ -162,6 +169,6 @@
 ## 18. CI control gates & release provenance
 
 - [ ] 18.1 Wire the merge gate (all profiles build; emulator unit/conformance/differential/property/workflow; fmt/lint/spell; full `tsc`; coverage; size; acyclicity; unsafe review; spec sync)
-- [ ] 18.2 Wire the safety gate (no panic-on-OOM; watchdog/safe-mode recovery; W^X verified; 100% safepoint coverage)
-- [ ] 18.3 Wire the release gate (extended fuzzing; HIL board farm; real-time bound; ≥24 h soak with flat memory; UF2/OTA/rollback on hardware; per-tier conformance report; recorded `tsc`/toolchain/stencil/backend versions)
+- [ ] 18.2 Wire the safety gate (no panic-on-OOM; watchdog/safe-mode recovery; W^X verified; 100% safepoint coverage) — the no-panic-OOM and safepoint-coverage parts are host-startable; **[HW]** "W^X verified" needs a JIT board (DEP: 9.6)
+- [ ] 18.3 Wire the release gate (extended fuzzing; HIL board farm; real-time bound; ≥24 h soak with flat memory; UF2/OTA/rollback on hardware; per-tier conformance report; recorded `tsc`/toolchain/stencil/backend versions) **[HW]** (HIL farm, soak, OTA-on-hardware need boards; the extended-fuzzing + conformance-report + version-recording parts are host-startable)
 - [ ] 18.4 Implement reproducibility/provenance records (`.mtb` producer metadata; per-release pinned versions and capability profiles)

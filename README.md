@@ -81,6 +81,7 @@ A full list of hardware commands (with one example each) is in
 | **[docs/DIALECT.md](docs/DIALECT.md)**   | What TypeScript MTSC-1 understands, with examples |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | How the whole thing works inside (with diagrams) |
 | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**   | How to build, test, and add a new board |
+| **[docs/WORK-BREAKDOWN.md](docs/WORK-BREAKDOWN.md)** | What's left, what's blocked (and on what), and what to start now |
 
 Put `ts/types/mtsc.d.ts` (Pico) or `ts/types/blackpill.d.ts` (Black Pill) in your
 editor’s project so it knows all the commands and that board's pin names.

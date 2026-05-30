@@ -17,7 +17,7 @@
 
 - [x] 3.1 A small `gpio` module: `set_mode(pin, mode)`, `write(pin, level)`, `read(pin)` via SIO/PADS/IO-bank registers, with `// SAFETY:` notes
 - [x] 3.2 Wire `PIN_MODE`/`GPIO_SET`/`GPIO_GET` in `PicoHal`
-- [ ] 3.3 Hardware check: blink a non-LED pin; read a pin. **DEFERRED — needs a physical Pico.**
+- [ ] 3.3 Hardware check: blink a non-LED pin; read a pin. **DEFERRED — needs a physical Pico.** See `hardware-acceptance` change tasks 2.2/2.3/2.6.
 
 ## 4. ADC + temperature
 
@@ -28,7 +28,7 @@
 ## 5. delay / now
 
 - [x] 5.1 `DELAY(ms)` busy-waits on the timer; `NOW` returns ms
-- [ ] 5.2 Hardware check: `now()` deltas reflect `delay`. **DEFERRED — needs a physical Pico.**
+- [ ] 5.2 Hardware check: `now()` deltas reflect `delay`. **DEFERRED — needs a physical Pico.** See `hardware-acceptance` change task 2.5.
 
 ## 6. I2C / SPI / UART + configurable pins
 
@@ -37,7 +37,7 @@
 - [x] 6.3 Init UART0/UART1 at defaults; wire `UART_WRITE` — `bus.rs` PL011 TX, 115200 8N1 default (16.6 fixed-point IBRD/FBRD).
 - [x] 6.4 Implement `I2C_CONFIG`/`SPI_CONFIG`/`UART_CONFIG`: set the chosen pins' IO-bank function and (re)init the bus; reject pins that cannot carry the function (log, keep previous) — `i2c_config`/`spi_config`/`uart_config` validate the pin against the RP2040 function table (`*_pin_ok`) and keep the previous config on rejection.
 - [x] 6.5 Bus errors return 0 and never hang — every status-flag wait is bounded by `now_us` (5 ms); a stuck/missing device returns 0 (reads) or no-ops (writes) and the loop continues.
-- [ ] 6.6 Hardware check where a device/analyzer is available; otherwise confirm no hang. **DEFERRED — needs a physical Pico + bus device/analyzer (none in this environment).** The no-hang guarantee is built into the code via bounded waits.
+- [ ] 6.6 Hardware check where a device/analyzer is available; otherwise confirm no hang. **DEFERRED — needs a physical Pico + bus device/analyzer (none in this environment).** The no-hang guarantee is built into the code via bounded waits. Atomic checklist lives in the `hardware-acceptance` change (tasks 2.7–2.9).
 
 ## 7. Host↔board serial commands
 
