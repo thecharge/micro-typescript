@@ -83,6 +83,40 @@ make device-reboot                 # reboot to BOOTSEL over USB (buttonless)
 `console.log(x)` prints `x` on the serial console. A program that `return`s a
 value prints `=> <value>`.
 
+## 3b. Advanced: control the board from your computer (Node demo)
+
+The board can take commands from your computer over the serial port. Put the
+control program on the board, then send it letters from a Node script:
+
+```bash
+# 1. Put the board-side program on the drive as MAIN.TS
+make push SRC=examples/board/control.ts
+
+# 2. Send commands from the host (one letter each):
+node examples/host/control.js 1    # turn the LED ON   -> board replies "LED on"
+node examples/host/control.js 0    # turn the LED OFF  -> board replies "LED off"
+node examples/host/control.js t    # read temperature  -> board replies "temp=28.5"
+node examples/host/control.js a    # read sensor (A0)  -> board replies "adc=2014"
+
+# Or interactive (type 1/0/t/a then Enter):
+node examples/host/control.js
+```
+
+What happens:
+
+```mermaid
+sequenceDiagram
+    participant You as node control.js
+    participant Pico
+    You->>Pico: '1'
+    Pico-->>You: LED on
+    You->>Pico: 't'
+    Pico-->>You: temp=28.5
+```
+
+The board program (`examples/board/control.ts`) is a `while` loop that reads
+`serialReadByte()` and acts on each letter. Edit it to add your own commands.
+
 ## 4. The host emulator (no hardware)
 
 The emulator runs the **same VM core** as the device, so behavior matches.

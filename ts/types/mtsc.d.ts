@@ -22,6 +22,17 @@ declare function i2cReadByte(bus: number, addr: number): number;
 declare function spiTransfer(bus: number, byte: number): number;
 /** Write one byte to a UART (serial) port. */
 declare function uartWriteByte(port: number, byte: number): void;
+/** Read the chip's built-in temperature sensor, in degrees Celsius. */
+declare function temperatureC(): number;
+/** Read one byte the host sent over USB serial, or -1 if none is waiting. */
+declare function serialReadByte(): number;
+
+/** Choose the pins and speed for an I2C bus (0 or 1). */
+declare function i2cConfig(bus: number, sda: number, scl: number, freq: number): void;
+/** Choose the pins and speed for an SPI bus (0 or 1). */
+declare function spiConfig(bus: number, sck: number, tx: number, rx: number, freq: number): void;
+/** Choose the pins and speed for a UART port (0 or 1). */
+declare function uartConfig(port: number, tx: number, rx: number, baud: number): void;
 
 /** Print to the USB serial console. */
 declare const console: { log(...args: unknown[]): void };

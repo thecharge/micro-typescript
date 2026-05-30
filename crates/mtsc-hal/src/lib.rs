@@ -96,6 +96,18 @@ pub struct MockHal {
     pub delay_total_ms: u64,
     /// Virtual monotonic clock (ms).
     pub clock_ms: u64,
+    /// Programmable chip temperature returned by `temperatureC()`.
+    pub temperature_c: f64,
+    /// Bytes the "host" has sent; served one at a time by `serialReadByte()`.
+    pub serial_input: Vec<u8>,
+    /// Read cursor into `serial_input`.
+    pub serial_pos: usize,
+    /// Recorded I2C configs `(bus, sda, scl, freq)`.
+    pub i2c_config: Vec<(u8, u8, u8, u32)>,
+    /// Recorded SPI configs `(bus, sck, tx, rx, freq)`.
+    pub spi_config: Vec<(u8, u8, u8, u8, u32)>,
+    /// Recorded UART configs `(port, tx, rx, baud)`.
+    pub uart_config: Vec<(u8, u8, u8, u32)>,
 }
 
 impl MockHal {
@@ -187,6 +199,47 @@ impl<V: ValueRepr> Host<V> for MockHal {
             halop::DELAY => {
                 self.delay_total_ms += arg_num as u64;
                 self.clock_ms += arg_num as u64;
+                V::undefined()
+            }
+            halop::TEMP_READ => V::from_number(self.temperature_c),
+            halop::SERIAL_READ => {
+                if self.serial_pos < self.serial_input.len() {
+                    let b = self.serial_input[self.serial_pos];
+                    self.serial_pos += 1;
+                    V::from_number(b as f64)
+                } else {
+                    V::from_number(-1.0)
+                }
+            }
+            halop::I2C_CONFIG => {
+                let n = arg_num as u64; // bus*2^40 + sda*2^32 + scl*2^24 + freq
+                self.i2c_config.push((
+                    (n >> 40) as u8,
+                    ((n >> 32) & 0xFF) as u8,
+                    ((n >> 24) & 0xFF) as u8,
+                    (n & 0xFF_FFFF) as u32,
+                ));
+                V::undefined()
+            }
+            halop::SPI_CONFIG => {
+                let n = arg_num as u64; // bus*2^39 + sck*2^34 + tx*2^29 + rx*2^24 + freq
+                self.spi_config.push((
+                    (n >> 39) as u8,
+                    ((n >> 34) & 0x1F) as u8,
+                    ((n >> 29) & 0x1F) as u8,
+                    ((n >> 24) & 0x1F) as u8,
+                    (n & 0xFF_FFFF) as u32,
+                ));
+                V::undefined()
+            }
+            halop::UART_CONFIG => {
+                let n = arg_num as u64; // port*2^40 + tx*2^32 + rx*2^24 + baud
+                self.uart_config.push((
+                    (n >> 40) as u8,
+                    ((n >> 32) & 0xFF) as u8,
+                    ((n >> 24) & 0xFF) as u8,
+                    (n & 0xFF_FFFF) as u32,
+                ));
                 V::undefined()
             }
             _ => V::undefined(),

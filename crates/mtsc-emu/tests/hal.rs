@@ -69,3 +69,56 @@ fn string_concat_mixed_with_bool_and_number() {
     let r = run_source("console.log(\"x=\" + 1 + \" ok=\" + true); return 0;").unwrap();
     assert_eq!(r.console, vec!["x=1 ok=true".to_string()]);
 }
+
+#[test]
+fn temperature_read() {
+    let mut hal = mtsc_hal::MockHal::new();
+    hal.temperature_c = 28.5;
+    let r = run_source_on("return temperatureC();", hal).unwrap();
+    assert_eq!(r.result, Some(28.5));
+}
+
+#[test]
+fn serial_read_byte_then_minus_one() {
+    let mut hal = mtsc_hal::MockHal::new();
+    hal.serial_input = vec![b'A', b'B'];
+    let src = "let a = serialReadByte(); let b = serialReadByte(); let c = serialReadByte(); \
+               console.log(a); console.log(b); console.log(c); return 0;";
+    let r = run_source_on(src, hal).unwrap();
+    assert_eq!(r.console, vec!["65".to_string(), "66".to_string(), "-1".to_string()]);
+}
+
+#[test]
+fn bus_config_records_pins_and_speed() {
+    let r = run_source(
+        "i2cConfig(0, 4, 5, 100000); spiConfig(1, 10, 11, 12, 1000000); uartConfig(0, 0, 1, 115200); return 0;",
+    )
+    .unwrap();
+    assert_eq!(r.i2c_config, vec![(0, 4, 5, 100000)]);
+    assert_eq!(r.spi_config, vec![(1, 10, 11, 12, 1000000)]);
+    assert_eq!(r.uart_config, vec![(0, 0, 1, 115200)]);
+}
+
+#[test]
+fn control_loop_reacts_to_host_bytes() {
+    // The board control logic, terminating when input is exhausted (-1).
+    let src = "analogWrite(LED, 0); \
+        while (true) { \
+            let b = serialReadByte(); \
+            if (b === -1) { return 0; } \
+            if (b === 49) { analogWrite(25, 65535); console.log(\"LED on\"); } \
+            if (b === 48) { analogWrite(25, 0); console.log(\"LED off\"); } \
+            if (b === 116) { console.log(\"temp=\" + temperatureC()); } \
+        }";
+    let mut hal = mtsc_hal::MockHal::new();
+    hal.temperature_c = 28.5;
+    hal.serial_input = vec![b'1', b't', b'0']; // on, temperature, off
+    let r = run_source_on(src, hal).unwrap();
+    assert_eq!(
+        r.console,
+        vec!["LED on".to_string(), "temp=28.5".to_string(), "LED off".to_string()]
+    );
+    // initial off (0), then on (65535), then off (0)
+    assert_eq!(r.pwm_writes, vec![(25, 0), (25, 65535), (25, 0)]);
+    assert!(r.trap.is_none(), "trap: {:?}", r.trap);
+}

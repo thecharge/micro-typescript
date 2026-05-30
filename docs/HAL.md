@@ -99,6 +99,40 @@ Send one byte out a serial port.
 uartWriteByte(0, 65);  // send the letter 'A' (65) on port 0
 ```
 
+### Chip temperature — `temperatureC`
+
+Read the RP2040's built-in temperature sensor, in degrees Celsius.
+
+```ts
+let t = temperatureC();
+console.log("temp = " + t);
+```
+
+### Read a host command — `serialReadByte`
+
+Read one byte the host computer sent over the USB serial port. Returns `-1`
+when nothing is waiting, so you can poll it in a loop. This lets the host
+control the board (see the demo in [USAGE.md](USAGE.md)).
+
+```ts
+while (true) {
+    let b = serialReadByte();
+    if (b === 49) { analogWrite(LED, 65535); }  // host sent '1'
+    if (b === 48) { analogWrite(LED, 0); }       // host sent '0'
+}
+```
+
+### Choose bus pins — `i2cConfig`, `spiConfig`, `uartConfig`
+
+Pick which pins (and speed) a bus uses, from TypeScript. Call this once before
+you use the bus.
+
+```ts
+i2cConfig(0, 4, 5, 100000);          // I2C0: SDA=GP4, SCL=GP5, 100 kHz
+spiConfig(0, 18, 19, 16, 1000000);   // SPI0: SCK=GP18, TX=GP19, RX=GP16, 1 MHz
+uartConfig(0, 0, 1, 115200);         // UART0: TX=GP0, RX=GP1, 115200 baud
+```
+
 ### Print — `console.log`
 
 Show text or numbers on the USB serial console (`make monitor`).
@@ -133,9 +167,15 @@ make emu EX=examples/hal/02-pwm-brightness.ts
 
 | Command | Emulator (your PC) | Pico (the chip) |
 |---|---|---|
-| console.log, math, PWM | ✅ | ✅ (PWM drives the real LED) |
-| digitalWrite/Read, pinMode | ✅ | runs; pin wiring is the next step |
-| analogRead (ADC) | ✅ (you set the value in tests) | runs; returns 0 until wired |
-| I2C / SPI / UART | ✅ (recorded) | runs; bus wiring is the next step |
+| console.log, strings, math, PWM | ✅ | ✅ (PWM drives the real LED) |
+| pinMode / digitalWrite / digitalRead | ✅ | ✅ real, any pin 0–29 |
+| analogRead (ADC) | ✅ (you set the value in tests) | ✅ real (GP26–28) |
+| temperatureC | ✅ | ✅ real (internal sensor) |
+| delay / now | ✅ | ✅ real (hardware timer) |
+| serialReadByte | ✅ | ✅ real (USB serial input) |
+| i2cConfig / spiConfig / uartConfig | ✅ (recorded) | accepted (pins fixed for now) |
+| i2cWriteByte / i2cReadByte / spiTransfer / uartWriteByte | ✅ (recorded) | accepted; real bus transfers are the remaining sub-task (reads return 0) |
 
-The emulator is the complete, tested reference for every command.
+The emulator is the complete, tested reference for every command. On the Pico,
+GPIO, PWM, ADC, temperature, delay/now, and host serial input are real; the
+I2C/SPI/UART **buses** are the last piece to wire to silicon.

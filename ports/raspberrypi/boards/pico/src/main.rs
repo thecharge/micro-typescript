@@ -1,13 +1,11 @@
 //! RP2040 (Raspberry Pi Pico) firmware — Class-A silicon (Cortex-M0+, no FPU).
 //!
-//! Presents a **USB Mass-Storage drive (MTSCPY)** with two editable TypeScript
-//! files — `PWMLED.TS` (a `PwmLed` class over the built-in `analogWrite` PWM
-//! API) and `MAIN.TS` (the index: a `while` loop that sets LED brightness).
-//! Editing/saving either file makes the board re-read both off the FAT,
-//! **compile the TypeScript on-chip** (`mtsc-resident`, multi-file), and run it
-//! by *stepping the VM cooperatively* so a `while(true)` loop pulses the LED on
-//! **real PWM (GP25)** while USB stays responsive. `console.log` goes to the
-//! CDC serial console. `Ctrl-B` (0x02) reboots to BOOTSEL.
+//! USB Mass-Storage drive (MTSCPY) + CDC serial. Edit `MAIN.TS` (and friends)
+//! on the drive; the board compiles the TypeScript on-chip and runs it, with a
+//! **real HAL**: GPIO (any pin), PWM (LED), ADC + temperature sensor, delay/now,
+//! and `serialReadByte` for host→board commands. `console.log` → serial.
+//! `Ctrl-B` (0x02) reboots to BOOTSEL. I2C/SPI/UART configs are accepted; real
+//! bus transfers are the remaining sub-task (reads return 0).
 
 #![no_std]
 #![no_main]
@@ -19,12 +17,12 @@ use panic_halt as _;
 use core::fmt::Write as _;
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
-use embedded_hal_0_2::PwmPin as _; // brings Channel::set_duty into scope
-
+use embedded_hal_0_2::PwmPin as _;
 use rp_pico::entry;
 use rp_pico::hal::{
-    clocks::init_clocks_and_plls, pac, pwm::Slices, usb::UsbBus, watchdog::Watchdog, Sio, Timer,
+    adc::Adc, clocks::init_clocks_and_plls, pac, pwm::Slices, usb::UsbBus, watchdog::Watchdog, Sio,
 };
 
 use usb_device::class_prelude::UsbBusAllocator;
@@ -42,7 +40,9 @@ use mtsc_core::vm::{Config, Host, Slice};
 use mtsc_core::{Module, Vm};
 use mtsc_value::{Tag, Tagged, ValueRepr};
 
+mod adc;
 mod fat12;
+mod gpio;
 
 #[global_allocator]
 static HEAP: Heap = Heap::empty();
@@ -65,45 +65,94 @@ fn disk() -> &'static mut [u8] {
     unsafe { &mut *core::ptr::addr_of_mut!(DISK) }
 }
 
-/// Host bridge: captures `console.log` and the latest PWM duty.
-struct DeviceHost {
-    out: String,
-    pwm_duty: u16,
-    pwm_dirty: bool,
+/// Microseconds since boot (32-bit, wraps ~71 min) read from the timer.
+#[inline]
+fn now_us() -> u32 {
+    // SAFETY: read-only access to the timer's raw low register.
+    unsafe { (*pac::TIMER::ptr()).timerawl().read().bits() }
 }
-impl DeviceHost {
-    fn new() -> Self {
-        DeviceHost { out: String::new(), pwm_duty: 0, pwm_dirty: false }
+
+/// Set the LED PWM duty by writing the channel-4 B compare register directly
+/// (the slice is configured + enabled once at boot).
+fn pwm_set_led(duty: u16) {
+    // SAFETY: write one PWM channel compare register.
+    unsafe {
+        (*pac::PWM::ptr()).ch(4).cc().modify(|_, w| w.b().bits(duty));
     }
 }
-impl Host<Tagged> for DeviceHost {
+
+/// The on-device host: tiny (no owned peripherals — everything is via registers
+/// or the timer), so it moves trivially across recompiles.
+struct PicoHal {
+    out: String,
+    rx: Vec<u8>,
+    rx_pos: usize,
+}
+impl PicoHal {
+    fn new() -> Self {
+        PicoHal { out: String::new(), rx: Vec::new(), rx_pos: 0 }
+    }
+    fn push_rx(&mut self, b: u8) {
+        self.rx.push(b);
+    }
+}
+
+impl Host<Tagged> for PicoHal {
     fn hal_call(&mut self, op: u16, arg: Tagged) -> Tagged {
+        let n = arg.as_number();
         match op {
-            halop::CONSOLE_LOG => match arg.tag() {
-                Tag::Number => {
-                    let _ = writeln!(self.out, "{}\r", arg.as_number());
+            halop::CONSOLE_LOG => {
+                match arg.tag() {
+                    Tag::Number => {
+                        let _ = writeln!(self.out, "{}\r", n);
+                    }
+                    Tag::Bool => {
+                        let _ = writeln!(self.out, "{}\r", arg.as_bool());
+                    }
+                    Tag::Undef => self.out.push_str("undefined\r\n"),
+                    Tag::Null => self.out.push_str("null\r\n"),
+                    Tag::Handle => self.out.push_str("[object]\r\n"),
                 }
-                Tag::Bool => {
-                    let _ = writeln!(self.out, "{}\r", arg.as_bool());
-                }
-                Tag::Undef => self.out.push_str("undefined\r\n"),
-                Tag::Null => self.out.push_str("null\r\n"),
-                Tag::Handle => self.out.push_str("[object]\r\n"),
-            },
+                Tagged::undefined()
+            }
             halop::PWM_SET => {
-                // arg = pin * 65536 + duty; we drive only the LED (GP25).
-                let n = arg.as_number() as u64;
-                self.pwm_duty = (n & 0xFFFF) as u16;
-                self.pwm_dirty = true;
+                pwm_set_led((n as u64 & 0xFFFF) as u16);
+                Tagged::undefined()
             }
-            // GPIO/ADC/I2C/SPI/UART/delay are emulator-complete; on this board
-            // only PWM is wired to silicon so far. Read ops return 0 so programs run.
-            halop::GPIO_GET | halop::ADC_READ | halop::I2C_READ | halop::SPI_XFER => {
-                return Tagged::from_number(0.0);
+            halop::PIN_MODE => {
+                let v = n as u64;
+                gpio::set_mode((v >> 3) as u8, (v & 0x7) as u8);
+                Tagged::undefined()
             }
-            _ => {}
+            halop::GPIO_SET => {
+                let v = n as u64;
+                gpio::write((v >> 1) as u8, (v & 1) != 0);
+                Tagged::undefined()
+            }
+            halop::GPIO_GET => Tagged::from_number(if gpio::read(n as u8) { 1.0 } else { 0.0 }),
+            halop::ADC_READ => Tagged::from_number(adc::analog_read(n as u8) as f64),
+            halop::TEMP_READ => Tagged::from_number(adc::read_temperature_c()),
+            halop::NOW => Tagged::from_number((now_us() / 1000) as f64),
+            halop::DELAY => {
+                let ms = n as u32;
+                let start = now_us();
+                while now_us().wrapping_sub(start) < ms.saturating_mul(1000) {}
+                Tagged::undefined()
+            }
+            halop::SERIAL_READ => {
+                if self.rx_pos < self.rx.len() {
+                    let b = self.rx[self.rx_pos];
+                    self.rx_pos += 1;
+                    Tagged::from_number(b as f64)
+                } else {
+                    Tagged::from_number(-1.0)
+                }
+            }
+            // I2C/SPI/UART configs accepted; real bus transfers are the
+            // remaining sub-task. Reads return 0 so programs run.
+            halop::SPI_XFER | halop::I2C_READ => Tagged::from_number(0.0),
+            _ => Tagged::undefined(),
         }
-        Tagged::undefined()
     }
     fn console_str(&mut self, s: &str) {
         self.out.push_str(s);
@@ -111,24 +160,22 @@ impl Host<Tagged> for DeviceHost {
     }
 }
 
-/// Map an import path like `"./pwmled"` to an 8.3 FAT name `PWMLED  TS`.
 fn path_to_83(path: &str) -> Option<[u8; 11]> {
     let base = path.rsplit('/').next().unwrap_or(path);
     let stem = base.split('.').next().unwrap_or(base);
     if stem.is_empty() || stem.len() > 8 {
         return None;
     }
-    let mut n = [b' '; 11];
+    let mut name = [b' '; 11];
     for (i, ch) in stem.bytes().enumerate() {
-        n[i] = ch.to_ascii_uppercase();
+        name[i] = ch.to_ascii_uppercase();
     }
-    n[8] = b'T';
-    n[9] = b'S';
-    n[10] = b' ';
-    Some(n)
+    name[8] = b'T';
+    name[9] = b'S';
+    name[10] = b' ';
+    Some(name)
 }
 
-/// Compile MAIN.TS (+ imports) from the FAT into a runnable module.
 fn build_module() -> Result<Module, String> {
     let mut main_src = String::new();
     if fat12::read_file(disk(), b"MAIN    TS ", &mut main_src).is_none() {
@@ -147,25 +194,21 @@ fn build_module() -> Result<Module, String> {
     })
 }
 
-/// Build a fresh VM for the current MAIN.TS, plus a banner line.
-fn make_vm() -> (Option<Vm<Tagged, DeviceHost>>, String) {
+/// Build a fresh VM (reusing the host so peripherals/state carry over).
+fn make_vm(host: PicoHal) -> (Option<Vm<Tagged, PicoHal>>, String) {
+    let mut host = host;
+    host.out.clear();
+    host.rx.clear();
+    host.rx_pos = 0;
     match build_module() {
         Ok(module) => {
             let cfg = Config { gas_budget: 24, max_frames: 48, handle_capacity: 512 };
-            match Vm::new(module, DeviceHost::new(), cfg) {
+            match Vm::new(module, host, cfg) {
                 Ok(mut vm) => match vm.start(0) {
                     Ok(()) => (Some(vm), String::from("\r\n---- running MAIN.TS ----\r\n")),
-                    Err(t) => {
-                        let mut m = String::new();
-                        let _ = write!(m, "start trap: {t:?}\r\n");
-                        (None, m)
-                    }
+                    Err(t) => err_vm(t),
                 },
-                Err(t) => {
-                    let mut m = String::new();
-                    let _ = write!(m, "vm init trap: {t:?}\r\n");
-                    (None, m)
-                }
+                Err(t) => err_vm(t),
             }
         }
         Err(e) => {
@@ -174,6 +217,11 @@ fn make_vm() -> (Option<Vm<Tagged, DeviceHost>>, String) {
             (None, m)
         }
     }
+}
+fn err_vm(t: mtsc_core::Trap) -> (Option<Vm<Tagged, PicoHal>>, String) {
+    let mut m = String::new();
+    let _ = write!(m, "trap: {t:?}\r\n");
+    (None, m)
 }
 
 #[derive(Default)]
@@ -230,17 +278,25 @@ fn main() -> ! {
     .ok()
     .unwrap();
 
-    let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
+    // Enable the 1 MHz timer tick (12 MHz xtal / 12) so the timer counts µs.
+    // SAFETY: configures the watchdog tick generator once.
+    unsafe {
+        (*pac::WATCHDOG::ptr()).tick().write(|w| w.cycles().bits(12).enable().set_bit());
+    }
+
     let sio = Sio::new(pac.SIO);
     let pins = rp_pico::Pins::new(pac.IO_BANK0, pac.PADS_BANK0, sio.gpio_bank0, &mut pac.RESETS);
 
-    // PWM on GP25 (the onboard LED) = PWM slice 4, channel B.
+    // PWM on GP25 (LED) = slice 4 channel B, configured once then driven by reg.
     let pwm_slices = Slices::new(pac.PWM, &mut pac.RESETS);
     let mut pwm = pwm_slices.pwm4;
     pwm.set_ph_correct();
     pwm.enable();
     pwm.channel_b.output_to(pins.led);
     pwm.channel_b.set_duty(0);
+
+    // Bring the ADC out of reset / enable it; reads happen via registers.
+    let _adc = Adc::new(pac.ADC, &mut pac.RESETS);
 
     let usb_bus = UsbBusAllocator::new(UsbBus::new(
         pac.USBCTRL_REGS,
@@ -262,21 +318,25 @@ fn main() -> ! {
 
     let mut io = Io::default();
     let mut dirty = false;
-    let mut last_write_us = timer.get_counter().ticks();
-    let mut last_step_us = timer.get_counter().ticks();
+    let mut last_write_us = now_us();
+    let mut last_step_us = now_us();
 
-    let (mut vm, banner) = make_vm();
+    let (mut vm, banner) = make_vm(PicoHal::new());
     let mut outbox = banner;
     let mut out_off = 0usize;
 
     loop {
-        let now = timer.get_counter().ticks();
+        let now = now_us();
         let polled = usb_dev.poll(&mut [&mut scsi, &mut serial]);
         if polled {
             let mut scratch = [0u8; 64];
-            if let Ok(n) = serial.read(&mut scratch) {
-                if scratch[..n].iter().any(|&c| c == CTRL_BOOT) {
-                    rp_pico::hal::rom_data::reset_to_usb_boot(0, 0);
+            if let Ok(count) = serial.read(&mut scratch) {
+                for &b in &scratch[..count] {
+                    if b == CTRL_BOOT {
+                        rp_pico::hal::rom_data::reset_to_usb_boot(0, 0);
+                    } else if let Some(v) = vm.as_mut() {
+                        v.host_mut().push_rx(b); // deliver to serialReadByte()
+                    }
                 }
             }
         }
@@ -360,17 +420,15 @@ fn main() -> ! {
             }
         });
 
-        // Compile-on-save: rebuild the VM after writes settle.
         if dirty && now.wrapping_sub(last_write_us) > 400_000 {
             dirty = false;
-            pwm.channel_b.set_duty(0);
-            let (nvm, banner) = make_vm();
+            pwm_set_led(0);
+            let host = vm.take().map(|v| v.into_host()).unwrap_or_else(PicoHal::new);
+            let (nvm, banner) = make_vm(host);
             vm = nvm;
             outbox.push_str(&banner);
         }
 
-        // Step the running program at a human-visible cadence so a breathe loop
-        // is observable; apply the latest PWM duty and drain console output.
         if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {
             last_step_us = now;
             let mut finished = false;
@@ -388,22 +446,17 @@ fn main() -> ! {
                     }
                     _ => {}
                 }
-                if v.host().pwm_dirty {
-                    let duty = v.host().pwm_duty;
-                    pwm.channel_b.set_duty(duty);
-                    v.host_mut().pwm_dirty = false;
-                }
                 if !v.host().out.is_empty() {
                     let s = core::mem::take(&mut v.host_mut().out);
                     outbox.push_str(&s);
                 }
             }
             if finished {
+                // Keep the host (and its peripherals) for the next program.
                 vm = None;
             }
         }
 
-        // Stream console output to the serial port.
         if out_off < outbox.len() {
             let bytes = outbox.as_bytes();
             if let Ok(n) = serial.write(&bytes[out_off..]) {

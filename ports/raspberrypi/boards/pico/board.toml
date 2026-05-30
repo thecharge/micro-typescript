@@ -21,6 +21,8 @@ code_cache_kb = 0
 fs_kb = 0                      # no FAT/MSC yet
 
 [peripherals]
+# GPIO, ADC (incl. temperature), PWM, delay/now, and serial input are
+# implemented on silicon; I2C/SPI/UART buses are accepted but not yet wired.
 gpio = true
 i2c = 2
 spi = 2

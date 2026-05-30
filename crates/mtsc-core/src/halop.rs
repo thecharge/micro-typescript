@@ -29,3 +29,13 @@ pub const UART_WRITE: u16 = 9;
 pub const DELAY: u16 = 10;
 /// `pinMode(pin, mode)` — argument `pin*8 + mode` (0=input,1=output,2=input-pullup).
 pub const PIN_MODE: u16 = 11;
+/// `temperatureC()` — returns the chip temperature in Celsius.
+pub const TEMP_READ: u16 = 12;
+/// `serialReadByte()` — returns the next byte from the host serial, or -1.
+pub const SERIAL_READ: u16 = 13;
+/// `i2cConfig(bus, sda, scl, freq)` — `bus*2^40 + sda*2^32 + scl*2^24 + freq`.
+pub const I2C_CONFIG: u16 = 14;
+/// `spiConfig(bus, sck, tx, rx, freq)` — `bus*2^39 + sck*2^34 + tx*2^29 + rx*2^24 + freq`.
+pub const SPI_CONFIG: u16 = 15;
+/// `uartConfig(port, tx, rx, baud)` — `port*2^40 + tx*2^32 + rx*2^24 + baud`.
+pub const UART_CONFIG: u16 = 16;

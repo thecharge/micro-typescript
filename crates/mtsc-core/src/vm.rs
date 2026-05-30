@@ -189,6 +189,11 @@ impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
     pub fn host_mut(&mut self) -> &mut H {
         &mut self.host
     }
+    /// Consume the VM and return its host (e.g. to reuse owned peripherals when
+    /// rebuilding the VM after a recompile).
+    pub fn into_host(self) -> H {
+        self.host
+    }
 
     /// Memory instrumentation snapshot (§10.2.6).
     pub fn stats(&self) -> MemStats {

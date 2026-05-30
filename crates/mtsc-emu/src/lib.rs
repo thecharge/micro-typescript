@@ -29,6 +29,12 @@ pub struct EmuResult {
     pub spi_writes: Vec<(u8, u8)>,
     /// UART bytes written `(port, byte)`.
     pub uart_writes: Vec<(u8, u8)>,
+    /// Recorded I2C configs `(bus, sda, scl, freq)`.
+    pub i2c_config: Vec<(u8, u8, u8, u32)>,
+    /// Recorded SPI configs `(bus, sck, tx, rx, freq)`.
+    pub spi_config: Vec<(u8, u8, u8, u8, u32)>,
+    /// Recorded UART configs `(port, tx, rx, baud)`.
+    pub uart_config: Vec<(u8, u8, u8, u32)>,
     /// Total milliseconds requested via `delay`.
     pub delay_total_ms: u64,
     /// Total opcodes executed.
@@ -138,6 +144,9 @@ fn run_module(module: mtsc_core::Module, hal: MockHal) -> Result<EmuResult, Stri
         i2c_writes: hal.i2c_writes.clone(),
         spi_writes: hal.spi_writes.clone(),
         uart_writes: hal.uart_writes.clone(),
+        i2c_config: hal.i2c_config.clone(),
+        spi_config: hal.spi_config.clone(),
+        uart_config: hal.uart_config.clone(),
         delay_total_ms: hal.delay_total_ms,
         ops: total_ops,
         trap,

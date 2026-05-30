@@ -630,6 +630,27 @@ fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
         "i2cReadByte" => (halop::I2C_READ, &[(0, 256.0), (1, 1.0)]),
         "spiTransfer" => (halop::SPI_XFER, &[(0, 256.0), (1, 1.0)]),
         "uartWriteByte" => (halop::UART_WRITE, &[(0, 256.0), (1, 1.0)]),
+        "temperatureC" => (halop::TEMP_READ, &[]),
+        "serialReadByte" => (halop::SERIAL_READ, &[]),
+        // Configurable bus pins, packed into the single HALCALL argument (design D7).
+        "i2cConfig" => (
+            halop::I2C_CONFIG,
+            &[(0, 1_099_511_627_776.0), (1, 4_294_967_296.0), (2, 16_777_216.0), (3, 1.0)],
+        ),
+        "spiConfig" => (
+            halop::SPI_CONFIG,
+            &[
+                (0, 549_755_813_888.0),
+                (1, 17_179_869_184.0),
+                (2, 536_870_912.0),
+                (3, 16_777_216.0),
+                (4, 1.0),
+            ],
+        ),
+        "uartConfig" => (
+            halop::UART_CONFIG,
+            &[(0, 1_099_511_627_776.0), (1, 4_294_967_296.0), (2, 16_777_216.0), (3, 1.0)],
+        ),
         _ => return None,
     })
 }
