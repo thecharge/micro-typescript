@@ -277,6 +277,29 @@ fn path_to_83(path: &str) -> Option<[u8; 11]> {
     Some(name)
 }
 
+/// FNV-1a hash of the current `MAIN.TS` + `PWMLED.TS` bytes on the RAM disk.
+/// Used to recompile only when the *source actually changes* — the host writes
+/// FAT metadata (e.g. the dirty bit) on mount, and recompiling on every such
+/// write would needlessly restart (or, on a failed compile, kill) the VM.
+fn source_hash() -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    let mut acc = |s: &str| {
+        for b in s.bytes() {
+            h ^= b as u32;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+    };
+    let mut main_src = String::new();
+    if fat12::read_file(disk(), b"MAIN    TS ", &mut main_src).is_some() {
+        acc(&main_src);
+    }
+    let mut pwm_src = String::new();
+    if fat12::read_file(disk(), b"PWMLED  TS ", &mut pwm_src).is_some() {
+        acc(&pwm_src);
+    }
+    h
+}
+
 fn build_module() -> Result<Module, String> {
     let mut main_src = String::new();
     if fat12::read_file(disk(), b"MAIN    TS ", &mut main_src).is_none() {
@@ -389,6 +412,14 @@ fn run_cdc(usb_bus: &UsbBusAllocator<UsbBus<USB>>) -> ! {
             let (nvm, banner) = make_vm(BlackPillHal::new());
             vm = nvm;
             outbox.push_str(&banner);
+            // One-time OTG diagnostic (no ST-Link needed). `cid` is the OTG core
+            // id the USB crate uses to decide VBUS-sense config; `gccfg` is the
+            // live setting (bit21 = NOVBUSSENS for F429-like / VBDEN for
+            // F446-like). This tells us whether VBUS sensing is left enabled.
+            // SAFETY: read-only access to two OTG-FS global registers.
+            let cid = unsafe { read_volatile(0x5000_003C as *const u32) };
+            let gccfg = unsafe { read_volatile(0x5000_0038 as *const u32) };
+            let _ = write!(outbox, "OTG cid={cid:#010x} gccfg={gccfg:#010x}\r\n");
         }
 
         if polled {
@@ -503,6 +534,7 @@ fn main() -> ! {
     // read our descriptors makes enumeration fail (descriptor read timeout).
     let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
     let mut started = false;
+    let mut src_hash: u32 = 0;
 
     loop {
         let now = now_us();
@@ -513,6 +545,7 @@ fn main() -> ! {
             started = true;
             let (nvm, _banner) = make_vm(BlackPillHal::new());
             vm = nvm;
+            src_hash = source_hash();
         }
 
         let _ =
@@ -561,9 +594,24 @@ fn main() -> ! {
                             io.read_end = io.read_off + *len as usize * SECTOR;
                             io.read_active = true;
                         }
-                        let end = io.read_end.min(d.len());
-                        if io.read_off < end {
-                            if let Ok(n) = cmd.write_data(&d[io.read_off..end]) {
+                        // Deliver the FULL requested length: real disk bytes
+                        // where present, zeros past the end. This keeps the data
+                        // phase residue exact (reaches 0) so we never send a
+                        // short packet that some hosts hang on (usbd-storage
+                        // bbb.rs note), and the command always completes. A read
+                        // past the 32 KB disk (kernel partition probe / read-
+                        // ahead) returns zeros instead of stalling. See
+                        // fix-msc-read-overrun.
+                        if io.read_off < io.read_end {
+                            let r = if io.read_off < d.len() {
+                                let e = io.read_end.min(d.len());
+                                cmd.write_data(&d[io.read_off..e])
+                            } else {
+                                let zeros = [0u8; SECTOR];
+                                let want = (io.read_end - io.read_off).min(SECTOR);
+                                cmd.write_data(&zeros[..want])
+                            };
+                            if let Ok(n) = r {
                                 io.read_off += n;
                             }
                         }
@@ -578,9 +626,19 @@ fn main() -> ! {
                             io.write_end = io.write_off + *len as usize * SECTOR;
                             io.write_active = true;
                         }
-                        let end = io.write_end.min(d.len());
-                        if io.write_off < end {
-                            if let Ok(n) = cmd.read_data(&mut d[io.write_off..end]) {
+                        // Consume the FULL requested length so the data phase
+                        // completes; store real disk bytes where present, sink
+                        // (discard) any bytes past the end of the 32 KB disk.
+                        if io.write_off < io.write_end {
+                            let r = if io.write_off < d.len() {
+                                let e = io.write_end.min(d.len());
+                                cmd.read_data(&mut d[io.write_off..e])
+                            } else {
+                                let mut sink = [0u8; SECTOR];
+                                let want = (io.write_end - io.write_off).min(SECTOR);
+                                cmd.read_data(&mut sink[..want])
+                            };
+                            if let Ok(n) = r {
                                 io.write_off += n;
                             }
                         }
@@ -595,13 +653,20 @@ fn main() -> ! {
                 }
             });
 
-        // Host saved a file: recompile + rerun after the write settles.
+        // Host saved a file: recompile + rerun ONLY when the source actually
+        // changed (ignore the host's FAT-metadata writes), and only swap in the
+        // new program if it compiles — otherwise keep the running VM alive.
         if dirty && now.wrapping_sub(last_write_us) > 400_000 {
             dirty = false;
-            pwm_set_ch1(0);
-            let host = vm.take().map(|v| v.into_host()).unwrap_or_else(BlackPillHal::new);
-            let (nvm, _banner) = make_vm(host);
-            vm = nvm;
+            let h = source_hash();
+            if h != src_hash {
+                let (nvm, _banner) = make_vm(BlackPillHal::new());
+                if nvm.is_some() {
+                    pwm_set_ch1(0);
+                    vm = nvm;
+                    src_hash = h;
+                }
+            }
         }
 
         if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {

@@ -46,3 +46,10 @@ debug = 2
 
 # Detach from the host workspace: this crate is built only for thumbv7em.
 [workspace]
+
+# Use a vendored copy of synopsys-usb-otg with the bulk-IN TX FIFO sized like
+# the WeAct reference HAL (128 words) instead of the crate's 16-word minimum,
+# which starves bulk-IN reads on the F411 OTG-FS. Only the FIFO allocation in
+# src/endpoint_memory.rs differs from the published 0.4.0 crate.
+[patch.crates-io]
+synopsys-usb-otg = { path = "../../vendor/synopsys-usb-otg" }

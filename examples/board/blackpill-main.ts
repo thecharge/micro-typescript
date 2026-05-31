@@ -1,18 +1,17 @@
-// MTSC-1 Black Pill. Edit, SAVE; recompiles on-chip.
-// LED = PC13 (on-board). PA0 = TIM2_CH1 (PWM).
-import { PwmLed } from "./pwmled";
-
-let led = new PwmLed(0); // PA0 breathes
-let max: number = 65535;
-let step: number = 2048;
-let duty: number = 0;
-
+// MTSC-1 Black Pill. Edit `rate` and SAVE — the board recompiles on-chip and
+// the on-board LED (PC13) blink speed changes. Bigger = slower.
+// (No delay(): paces off the VM loop so USB keeps being serviced.)
 pinMode(LED, 1);
+
 let on: number = 0;
+let n: number = 0;
+let rate: number = 300;
 
 while (true) {
-    led.setBrightness(duty);
-    duty = duty + step;
-    if (duty >= max) { step = 0 - step; on = 1 - on; digitalWrite(LED, on); }
-    if (duty <= 0) { step = 0 - step; }
+    n = n + 1;
+    if (n >= rate) {
+        n = 0;
+        on = 1 - on;
+        digitalWrite(LED, on); // PC13 active-low: 0 = lit
+    }
 }

@@ -443,9 +443,20 @@ fn main() -> ! {
                         io.read_end = io.read_off + *len as usize * SECTOR;
                         io.read_active = true;
                     }
-                    let end = io.read_end.min(d.len());
-                    if io.read_off < end {
-                        if let Ok(n) = cmd.write_data(&d[io.read_off..end]) {
+                    // Deliver the FULL requested length: disk bytes where
+                    // present, zeros past the end — keeps the data-phase residue
+                    // exact so no short packet is sent (some hosts hang on one)
+                    // and the command always completes. See fix-msc-read-overrun.
+                    if io.read_off < io.read_end {
+                        let r = if io.read_off < d.len() {
+                            let e = io.read_end.min(d.len());
+                            cmd.write_data(&d[io.read_off..e])
+                        } else {
+                            let zeros = [0u8; SECTOR];
+                            let want = (io.read_end - io.read_off).min(SECTOR);
+                            cmd.write_data(&zeros[..want])
+                        };
+                        if let Ok(n) = r {
                             io.read_off += n;
                         }
                     }
@@ -460,9 +471,18 @@ fn main() -> ! {
                         io.write_end = io.write_off + *len as usize * SECTOR;
                         io.write_active = true;
                     }
-                    let end = io.write_end.min(d.len());
-                    if io.write_off < end {
-                        if let Ok(n) = cmd.read_data(&mut d[io.write_off..end]) {
+                    // Consume the FULL requested length; store disk bytes where
+                    // present, sink (discard) any bytes past the end.
+                    if io.write_off < io.write_end {
+                        let r = if io.write_off < d.len() {
+                            let e = io.write_end.min(d.len());
+                            cmd.read_data(&mut d[io.write_off..e])
+                        } else {
+                            let mut sink = [0u8; SECTOR];
+                            let want = (io.write_end - io.write_off).min(SECTOR);
+                            cmd.read_data(&mut sink[..want])
+                        };
+                        if let Ok(n) = r {
                             io.write_off += n;
                         }
                     }
