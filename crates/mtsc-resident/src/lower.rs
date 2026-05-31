@@ -301,6 +301,8 @@ impl<'a, 'b> Lower<'a, 'b> {
                     // Board pin constants (e.g. LED) usable without declaration.
                     let k = self.konst(n);
                     self.emit(Instr::abx(Op::LoadK, dst, k));
+                } else if let Some(u) = crate::dialect::classify_global(name) {
+                    return Err(u.error_named(name, Pos::default()));
                 } else {
                     return Err(CompileError::new_owned(
                         alloc::format!("undefined variable '{name}'"),
@@ -374,9 +376,18 @@ impl<'a, 'b> Lower<'a, 'b> {
     }
 
     fn lower_new(&mut self, cname: &str, args: &[Expr], dst: u8) -> Result<(), CompileError> {
-        let info = self.c.find_class(cname).ok_or_else(|| {
-            CompileError::new_owned(alloc::format!("unknown class '{cname}'"), Pos::default())
-        })?;
+        let info = match self.c.find_class(cname) {
+            Some(i) => i,
+            None => {
+                if let Some(u) = crate::dialect::classify_global(cname) {
+                    return Err(u.error_named(cname, Pos::default()));
+                }
+                return Err(CompileError::new_owned(
+                    alloc::format!("unknown class '{cname}'"),
+                    Pos::default(),
+                ));
+            }
+        };
         let obj = self.alloc_temp()?;
         self.emit(Instr::abx(Op::NewObj, obj, 0));
         // Install each method as a per-instance closure property.
@@ -462,12 +473,18 @@ impl<'a, 'b> Lower<'a, 'b> {
     ) -> Result<(), CompileError> {
         match callee {
             Expr::Ident(name) => {
-                let idx = self.c.find_func(name).ok_or_else(|| {
-                    CompileError::new_owned(
-                        alloc::format!("unknown function '{name}'"),
-                        Pos::default(),
-                    )
-                })?;
+                let idx = match self.c.find_func(name) {
+                    Some(i) => i,
+                    None => {
+                        if let Some(u) = crate::dialect::classify_global(name) {
+                            return Err(u.error_named(name, Pos::default()));
+                        }
+                        return Err(CompileError::new_owned(
+                            alloc::format!("unknown function '{name}'"),
+                            Pos::default(),
+                        ));
+                    }
+                };
                 let rbase = self.alloc_temp()?;
                 self.emit(Instr::abx(Op::Closure, rbase, idx));
                 for a in args {
@@ -650,6 +667,7 @@ fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
         "analogWrite" => (halop::PWM_SET, &[(0, 65536.0), (1, 1.0)]),
         "analogRead" => (halop::ADC_READ, &[(0, 1.0)]),
         "delay" => (halop::DELAY, &[(0, 1.0)]),
+        "now" => (halop::NOW, &[]),
         "i2cWriteByte" => (halop::I2C_WRITE, &[(0, 65536.0), (1, 256.0), (2, 1.0)]),
         "i2cReadByte" => (halop::I2C_READ, &[(0, 256.0), (1, 1.0)]),
         "spiTransfer" => (halop::SPI_XFER, &[(0, 256.0), (1, 1.0)]),

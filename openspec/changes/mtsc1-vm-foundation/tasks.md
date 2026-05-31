@@ -66,10 +66,10 @@
 
 ## 7. MTSC-TS dialect enforcement
 
-- [ ] 7.1 Implement the conformance-tier classification table (Core/Extended/Host-Emu) for every runtime feature
-- [ ] 7.2 Implement named diagnostics for out-of-tier and always-unsupported features (with reason text)
+- [x] 7.1 Implement the conformance-tier classification table (Core/Extended/Host-Emu) for every runtime feature — `mtsc-resident/src/dialect.rs` (`Availability` + `classify_keyword`/`classify_global`); the resident compiler emits `Tier::Core` modules only.
+- [x] 7.2 Implement named diagnostics for out-of-tier and always-unsupported features (with reason text) — parser names `for`/`do`/`switch`/`try`/`async`/`var`/array/object/template forms; lowering names forbidden globals/built-ins (`window`/`Map`/`eval`/…) instead of "undefined variable".
 - [x] 7.3 Implement reserved-namespace and restricted-global enforcement (no shadow/redefine/alias)
-- [ ] 7.4 Author the dialect conformance fixtures (accepted, rejected-with-named-diagnostic) per tier
+- [x] 7.4 Author the dialect conformance fixtures (accepted, rejected-with-named-diagnostic) per tier — `mtsc-resident/tests/dialect_tiers.rs` (13 cases: Core accepted; each out-of-tier form rejected by name).
 
 ## 8. Middle-end IR & optimizer
 

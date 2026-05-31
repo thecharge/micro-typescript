@@ -103,6 +103,12 @@ impl<'a> Parser<'a> {
                 self.advance()?; // `export` is accepted and erased (all top-level decls are visible)
                 self.parse_stmt_inner()
             }
+            // A reserved/contextual word leading a statement that the Core
+            // dialect does not lower (`for`, `try`, `async`, `var`, …) — emit a
+            // named diagnostic instead of a confusing "expected an expression".
+            Tok::Ident(name) if crate::dialect::classify_keyword(name).is_some() => {
+                Err(crate::dialect::classify_keyword(name).unwrap().error(self.cur.pos))
+            }
             _ => {
                 let e = self.parse_expr()?;
                 self.eat(&Tok::Semi)?;
@@ -519,6 +525,19 @@ impl<'a> Parser<'a> {
                 self.expect(&Tok::RParen, "expected ')'")?;
                 Ok(e)
             }
+            // Named diagnostics for out-of-tier literal forms (Extended tier).
+            Tok::LBracket => Err(crate::dialect::Unsupported {
+                feature: "array literals",
+                avail: crate::dialect::Availability::Extended,
+                reason: "arrays are not in the Core dialect yet",
+            }
+            .error(pos)),
+            Tok::LBrace => Err(crate::dialect::Unsupported {
+                feature: "object literals",
+                avail: crate::dialect::Availability::Extended,
+                reason: "object literals are not in the Core dialect yet (use a class)",
+            }
+            .error(pos)),
             _ => Err(CompileError::new("expected an expression", pos)),
         }
     }

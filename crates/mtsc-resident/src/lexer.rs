@@ -157,6 +157,13 @@ impl<'a> Lexer<'a> {
         if b == b'"' || b == b'\'' {
             return self.lex_string(pos);
         }
+        if b == b'`' {
+            // Named diagnostic: template literals are an Extended-tier feature.
+            return Err(CompileError::new(
+                "template literals (`...`) are an Extended-tier feature, not in the Core dialect yet: use string '+' concatenation",
+                pos,
+            ));
+        }
         self.lex_punct(pos)
     }
 

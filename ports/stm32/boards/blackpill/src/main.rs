@@ -79,7 +79,7 @@ const HSE_MHZ: u32 = 25;
 ///   drive, the board recompiles + runs it on save. No serial console.
 /// * `true` → **CDC serial only** ([`run_cdc`]): `console.log` + host control
 ///   over `/dev/ttyACM`, program runs on-chip, but no editable drive.
-const CDC_ONLY: bool = false;
+const CDC_ONLY: bool = cfg!(feature = "cdc-only");
 
 #[inline]
 fn disk() -> &'static mut [u8] {

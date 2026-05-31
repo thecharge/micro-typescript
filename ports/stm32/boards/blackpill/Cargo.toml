@@ -11,6 +11,12 @@ test = false
 bench = false
 doctest = false
 
+[features]
+# Bring up CDC serial only (3 endpoints) instead of the MSC drive. The F411
+# OTG-FS cannot do both at once; this build streams console.log over serial and
+# is the one used for engine bring-up / debugging. Built by `make blackpill-flash-cdc`.
+cdc-only = []
+
 [dependencies]
 cortex-m = "0.7"
 cortex-m-rt = "0.7"

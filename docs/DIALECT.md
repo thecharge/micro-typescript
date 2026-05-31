@@ -187,6 +187,20 @@ If you use one of these, you get a message like
 `unknown function 'foo'` or `'this' is only valid inside a method`, with the
 line and column — never a silent wrong result.
 
+The error **names the feature and why it is not allowed yet**. For example:
+
+- `for (…)` → *the 'for' loop is an Extended-tier feature, not in the Core
+  dialect yet: use 'while' in the Core dialect*
+- `[1, 2, 3]` → *array literals are an Extended-tier feature…*
+- `let w = window;` → *'window' is not supported in MTSC-TS: there is no browser
+  on a microcontroller*
+- `eval("…")` → *'eval' is host/emulator-only…*
+
+These are the dialect's **conformance tiers**: **Core** (everything on this page,
+runs on every board), **Extended** (planned features for bigger chips), and
+**Host/Emulator** (development-only). Today the board compiler accepts the Core
+tier and names anything outside it.
+
 ## How to get editor help
 
 Add `ts/types/mtsc.d.ts` to your editor's TypeScript project. Then your editor

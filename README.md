@@ -76,7 +76,8 @@ A full list of hardware commands (with one example each) is in
 | Read this | To learn |
 |-----------|----------|
 | **[docs/START-HERE.md](docs/START-HERE.md)** | First time? A slow, plain-words how-to: build, flash, and run, step by step |
-| **[docs/USAGE.md](docs/USAGE.md)**       | How to flash, edit on the drive, and watch messages |
+| **[docs/USAGE.md](docs/USAGE.md)**       | Every job and the **one command** for it (build, test, flash, run, watch) |
+| **[docs/DEBUG.md](docs/DEBUG.md)**       | Debugging a board with an ST-Link — one command, simple steps |
 | **[docs/HAL.md](docs/HAL.md)**           | Every hardware command with an example (LED, PWM, sensor, I2C, SPI, UART) |
 | **[docs/DIALECT.md](docs/DIALECT.md)**   | What TypeScript MTSC-1 understands, with examples |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | How the whole thing works inside (with diagrams) |
@@ -92,21 +93,26 @@ editor’s project so it knows all the commands and that board's pin names.
 - On-chip TypeScript compiler: numbers, strings, `if`/`while`, `&&`/`||`,
   functions, recursion, **classes** (`new`, `this`, methods), `import` between
   files, and all the hardware commands.
-- Full hardware command set runs on the emulator; on the Pico, **PWM is wired to
-  the real LED**, GPIO/ADC/temperature/delay work on real pins, and the
-  **I2C/SPI/UART buses are wired at the register level** (any bus by number, with
-  pins you can pick from TypeScript). On-silicon timing is the remaining check.
+- Full hardware command set runs on the emulator. On the Pico it is **verified on
+  real silicon (2026-05-30)**: GPIO in/out (self-readback), ADC, `temperatureC`,
+  `now`/`delay` timing, the I2C/SPI/UART buses (any bus by number, configurable
+  pins, and a confirmed no-hang when no device is attached), and the two-way
+  serial control demo (`1`/`0`/`t`/`a`). A real external bus device (sensor/
+  analyzer) is the only Pico check still open.
 - A host **emulator** that runs the exact same engine, for fast tests.
 
 ## What is not done yet (being honest)
 
 Full TypeScript *type checking* (types are accepted but not checked yet), a JIT,
 rich strings/arrays, and more chips (ESP32, RP2350). The STM32 Black Pill
-firmware is complete and builds, including a register-level HAL (GPIO, ADC +
-temperature, PWM, I2C/SPI/UART) and a USB MSC+CDC drive; it is verified on the
-host/emulator (including NaN-box cross-representation equivalence), but its
-**on-silicon bring-up** (clocks, USB, bus timing) is **not yet verified on a
-physical board** — that hardware acceptance step is the one remaining item.
+firmware is complete, builds, and **runs on real silicon** (the LED responds and
+the USB-MSC drive enumerates as `BlackPill Disk`), but its **USB enumeration is
+not yet stable** — first-silicon OTG-FS bring-up needs more work (likely a clean
+USB reset on boot). Also, on the F411 you get **either the editable drive (MSC)
+or the serial console (CDC), not both** (a 4-endpoint silicon limit), so each is
+a separate firmware build. Crystal is 25 MHz (`HSE_MHZ=25`). Finishing this needs
+an interactive bench session (ideally an ST-Link for logs); tracked in the
+`hardware-acceptance` change.
 The Pico's I2C/SPI/UART buses are now implemented in firmware too; their
 real-bus timing is likewise pending an on-hardware check.
 Progress is tracked in `openspec/` (this project is spec-driven).

@@ -16,6 +16,14 @@ fn console_log_booleans_and_undefined() {
 }
 
 #[test]
+fn now_and_delay_advance_the_clock() {
+    // `now()` is a Core built-in; the mock clock advances by `delay`.
+    let r = run_source("let a = now(); delay(50); return now() - a;").unwrap();
+    assert_eq!(r.result, Some(50.0));
+    assert!(r.trap.is_none());
+}
+
+#[test]
 fn while_loop_result_and_ops_counted() {
     let src = "let n = 0; let i = 0; while (i < 10) { n = n + i; i = i + 1; } return n;";
     let r = run_source(src).unwrap();

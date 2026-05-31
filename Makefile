@@ -17,7 +17,19 @@ PORT      ?= /dev/ttyACM0
 .PHONY: help
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
-	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
+
+.PHONY: devices
+devices: ## Show which boards are plugged in (USB id, DFU, drive, serial)
+	@echo "USB:";    lsusb 2>/dev/null | grep -iE "16c0:27dd|2e8a:0003|$(DFU_ID)" || echo "  (no MTSC boards seen)"
+	@echo "DFU:";    dfu-util -l 2>/dev/null | grep -q "$(DFU_ID)" && echo "  STM32 in DFU ($(DFU_ID))" || echo "  (no board in DFU)"
+	@echo "Drives:"; ls /media/$(USER)/ 2>/dev/null | grep -iE "MTSC|RPI-RP2" | sed 's/^/  /' || echo "  (none mounted)"
+	@echo "Serial:"; ls /dev/ttyACM* 2>/dev/null | sed 's/^/  /' || echo "  (no /dev/ttyACM*)"
+
+.PHONY: debug-tools
+debug-tools: ## Install the ST-Link/SWD debug tool (probe-rs); run once before make *-debug
+	cargo install probe-rs-tools --locked
+	@echo "installed probe-rs; you may also need udev rules: https://probe.rs/docs/getting-started/probe-setup/"
 
 # ---- quality gates -------------------------------------------------------
 
@@ -95,6 +107,10 @@ dev-run: ## Push a TS file to the board's drive and watch the result: make dev-r
 device-reboot: ## Reboot the running board into BOOTSEL (buttonless)
 	python3 tools/devrun.py --port $(PORT) --reboot
 
+.PHONY: pico-debug
+pico-debug: firmware ## Flash + run the Pico via SWD/ST-Link with crash catching (probe-rs)
+	probe-rs run --chip RP2040 --catch-hardfault $(ELF)
+
 .PHONY: reflash
 reflash: uf2 ## Buttonless: reboot the board to BOOTSEL, then flash the new firmware
 	-python3 tools/devrun.py --port $(PORT) --reboot
@@ -112,8 +128,14 @@ BP_BIN     := mtsc-board-blackpill
 BP_TARGET  := thumbv7em-none-eabihf
 BP_ELF     := $(BP_DIR)/target/$(BP_TARGET)/release/$(BP_BIN)
 BP_RAW     := target/$(BP_BIN).bin
+BP_CDC_RAW := target/$(BP_BIN)-cdc.bin
 BP_ADDR    := 0x08000000
 BP_MOUNT   := /media/$(USER)/MTSCBP
+# Select the Black Pill's DFU device explicitly so a co-present DFU gadget
+# (e.g. a webcam at 04f2:xxxx) cannot break dfu-util's auto-selection.
+DFU_ID     := 0483:df11
+# Chip id for ST-Link / probe-rs (SWD debugging + flashing).
+STLINK_CHIP := STM32F411CEUx
 OBJCOPY    := $(shell rustc --print sysroot)/lib/rustlib/$(shell rustc -vV | sed -n 's/host: //p')/bin/llvm-objcopy
 
 .PHONY: blackpill-disk
@@ -131,14 +153,30 @@ blackpill-bin: blackpill-firmware ## Convert the firmware ELF to a raw .bin
 	@echo "wrote $(BP_RAW)"
 
 .PHONY: blackpill-flash
-blackpill-flash: blackpill-bin ## Flash over USB DFU (hold BOOT0, tap reset first)
-	@dfu-util -l | grep -q "0483:df11" || { echo "No DFU device. Hold BOOT0, tap NRST, replug."; exit 1; }
-	dfu-util -a 0 -s $(BP_ADDR):leave -D $(BP_RAW)
-	@echo "flashed; the board reboots into firmware"
+blackpill-flash: blackpill-bin ## Flash the MSC (drive) firmware over USB DFU (hold BOOT0, tap NRST first)
+	@dfu-util -l 2>/dev/null | grep -q "$(DFU_ID)" || { echo "No DFU device. Hold BOOT0, tap NRST, then run again."; exit 1; }
+	dfu-util -d $(DFU_ID) -a 0 -s $(BP_ADDR):leave -D $(BP_RAW)
+	@echo "flashed; now tap NRST once for a clean USB reset"
+
+.PHONY: blackpill-firmware-cdc
+blackpill-firmware-cdc: blackpill-disk ## Build the CDC-serial-only firmware (no drive; for bring-up/debug)
+	cd $(BP_DIR) && cargo build --release --features cdc-only
+
+.PHONY: blackpill-flash-cdc
+blackpill-flash-cdc: blackpill-firmware-cdc ## Flash the CDC-serial-only firmware over USB DFU (one command)
+	@mkdir -p target
+	$(OBJCOPY) -O binary $(BP_ELF) $(BP_CDC_RAW)
+	@dfu-util -l 2>/dev/null | grep -q "$(DFU_ID)" || { echo "No DFU device. Hold BOOT0, tap NRST, then run again."; exit 1; }
+	dfu-util -d $(DFU_ID) -a 0 -s $(BP_ADDR):leave -D $(BP_CDC_RAW)
+	@echo "flashed CDC build; tap NRST once, then: make blackpill-monitor"
 
 .PHONY: blackpill-flash-stlink
-blackpill-flash-stlink: blackpill-firmware ## Alternative: flash via ST-Link with probe-rs
-	probe-rs run --chip STM32F411CEUx $(BP_ELF)
+blackpill-flash-stlink: blackpill-firmware ## Flash + run via ST-Link/SWD (probe-rs), no DFU button needed
+	probe-rs run --chip $(STLINK_CHIP) $(BP_ELF)
+
+.PHONY: blackpill-debug
+blackpill-debug: blackpill-firmware ## Flash via ST-Link and watch for crashes/RTT logs (probe-rs)
+	probe-rs run --chip $(STLINK_CHIP) --catch-hardfault --catch-reset $(BP_ELF)
 
 .PHONY: blackpill-monitor
 blackpill-monitor: ## Read the Black Pill's USB-CDC serial output (SECONDS=N)

@@ -16,11 +16,13 @@
 extern crate alloc;
 
 mod ast;
+mod dialect;
 mod error;
 mod lexer;
 mod lower;
 mod parser;
 
+pub use dialect::{Availability, Unsupported};
 pub use error::{CompileError, Pos};
 pub use lexer::{Lexer, Tok, Token};
 

@@ -14,6 +14,8 @@ declare function analogWrite(pin: number, duty: number): void;
 declare function analogRead(pin: number): number;
 /** Wait for the given number of milliseconds. */
 declare function delay(ms: number): void;
+/** Milliseconds since the board started (monotonic). */
+declare function now(): number;
 /** Write one byte to an I2C device. */
 declare function i2cWriteByte(bus: number, addr: number, byte: number): void;
 /** Read one byte from an I2C device. */
