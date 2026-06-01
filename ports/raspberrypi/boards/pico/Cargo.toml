@@ -29,7 +29,11 @@ mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, f
 mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["tagged"] }
 # The on-device TypeScript compiler: the firmware compiles TS source on-chip.
 mtsc-resident = { path = "../../../../crates/mtsc-resident" }
+# Modular storage stack: BlockDevice trait + FAT12 validity (the flash backend
+# below implements BlockDevice; persistence reuses the shared crate).
+mtsc-fs = { path = "../../../../crates/mtsc-fs" }
 usbd-storage = { version = "2.0.0", default-features = false, features = ["bbb", "scsi"] }
+rp2040-flash = "0.5.0"
 
 [profile.release]
 opt-level = "z"

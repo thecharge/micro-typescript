@@ -27,7 +27,7 @@ use rp_pico::hal::{
 };
 
 use usb_device::class_prelude::UsbBusAllocator;
-use usb_device::device::StringDescriptors;
+use usb_device::device::{StringDescriptors, UsbDeviceState};
 use usb_device::prelude::{UsbDeviceBuilder, UsbVidPid};
 use usbd_serial::SerialPort;
 use usbd_storage::subclass::scsi::{Scsi, ScsiCommand};
@@ -45,6 +45,7 @@ mod adc;
 mod bus;
 mod fat12;
 mod gpio;
+mod storage;
 
 #[global_allocator]
 static HEAP: Heap = Heap::empty();
@@ -252,6 +253,21 @@ fn build_module() -> Result<Module, String> {
 }
 
 /// Build a fresh VM (reusing the host so peripherals/state carry over).
+/// FNV-1a hash of MAIN.TS — tells a real edit from the OS's incidental FAT
+/// writes (mount dirty-bit) so auto-reload only fires on an actual change.
+fn main_ts_hash() -> u64 {
+    let mut s = String::new();
+    if fat12::read_file(disk(), b"MAIN    TS ", &mut s).is_none() {
+        return 0;
+    }
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
 fn make_vm(host: PicoHal) -> (Option<Vm<Tagged, PicoHal>>, String) {
     let mut host = host;
     host.out.clear();
@@ -275,6 +291,7 @@ fn make_vm(host: PicoHal) -> (Option<Vm<Tagged, PicoHal>>, String) {
         }
     }
 }
+
 fn err_vm(t: mtsc_core::Trap) -> (Option<Vm<Tagged, PicoHal>>, String) {
     let mut m = String::new();
     let _ = write!(m, "trap: {t:?}\r\n");
@@ -318,8 +335,35 @@ fn main() -> ! {
         // SAFETY: once, before any allocation.
         unsafe { HEAP.init(core::ptr::addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
     }
-    disk()[..DISK_IMG.len().min(DISK_BYTES)]
-        .copy_from_slice(&DISK_IMG[..DISK_IMG.len().min(DISK_BYTES)]);
+    // Load the persisted drive from flash via the shared mtsc-fs BlockDevice; if
+    // the region is blank/invalid, seed the built-in image in RAM only (no
+    // flash write at boot — that earlier bricked the board; persistence happens
+    // on save). The disk lives at flash +1 MiB, clear of the firmware.
+    {
+        let mut flash = storage::FlashBlock::new();
+        let d = disk();
+        let mut blk = [0u8; SECTOR];
+        let mut ok = true;
+        for lba in 0..BLOCKS {
+            if mtsc_fs::BlockDevice::read_block(&mut flash, lba, &mut blk).is_ok() {
+                let off = lba as usize * SECTOR;
+                d[off..off + SECTOR].copy_from_slice(&blk);
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        // Validate it's OUR image (our MAIN.TS is present) — a bare 0x55AA FAT
+        // signature isn't enough, since the flash region can hold leftover data
+        // from a prior CircuitPython/other install. If it isn't ours, seed the
+        // built-in image in RAM (the next save persists it over the leftover).
+        let mut probe = String::new();
+        let ours = ok && fat12::read_file(d, b"MAIN    TS ", &mut probe).is_some();
+        if !ours {
+            d[..DISK_IMG.len().min(DISK_BYTES)]
+                .copy_from_slice(&DISK_IMG[..DISK_IMG.len().min(DISK_BYTES)]);
+        }
+    }
 
     let mut pac = pac::Peripherals::take().unwrap();
     let mut watchdog = Watchdog::new(pac.WATCHDOG);
@@ -378,13 +422,34 @@ fn main() -> ! {
     let mut last_write_us = now_us();
     let mut last_step_us = now_us();
 
-    let (mut vm, banner) = make_vm(PicoHal::new());
-    let mut outbox = banner;
+    // Defer the first on-chip compile until USB is configured: the multi-second
+    // compile would otherwise block enumeration, so the MSC drive mounted only
+    // intermittently. (Same fix the STM32 port uses.)
+    let mut vm: Option<Vm<Tagged, PicoHal>> = None;
+    let mut started = false;
+    let mut last_hash = 0u64;
+    let mut outbox = String::new();
     let mut out_off = 0usize;
 
     loop {
         let now = now_us();
         let polled = usb_dev.poll(&mut [&mut scsi, &mut serial]);
+
+        // Continuous breathing heartbeat on the LED until the program starts
+        // (then the program drives it) — there is always a pulsing light.
+        if !started {
+            let phase = (now / 8) % 131_072;
+            let duty = if phase < 65_536 { phase } else { 131_071 - phase } as u16;
+            pwm_set_led(duty);
+        }
+
+        if !started && usb_dev.state() == UsbDeviceState::Configured {
+            started = true;
+            let (nvm, banner) = make_vm(PicoHal::new());
+            vm = nvm;
+            outbox.push_str(&banner);
+            last_hash = main_ts_hash();
+        }
         if polled {
             let mut scratch = [0u8; 64];
             if let Ok(count) = serial.read(&mut scratch) {
@@ -497,13 +562,19 @@ fn main() -> ! {
             }
         });
 
+        // On a settled save: if MAIN.TS actually changed, persist it to flash
+        // (shared mtsc-fs BlockDevice) and reboot to run it (auto-reload). A
+        // clean reset reloads the persisted image, recompiles, and runs — so the
+        // edit survives a power cycle and takes effect without manual steps.
+        // Incidental writes (the OS mount dirty-bit) don't change MAIN.TS, so
+        // they don't trigger a reset-loop.
         if dirty && now.wrapping_sub(last_write_us) > 400_000 {
             dirty = false;
-            pwm_set_led(0);
-            let host = vm.take().map(|v| v.into_host()).unwrap_or_else(PicoHal::new);
-            let (nvm, banner) = make_vm(host);
-            vm = nvm;
-            outbox.push_str(&banner);
+            if started && main_ts_hash() != last_hash {
+                let mut flash = storage::FlashBlock::new();
+                let _ = mtsc_fs::BlockDevice::write_all(&mut flash, disk());
+                cortex_m::peripheral::SCB::sys_reset();
+            }
         }
 
         if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {

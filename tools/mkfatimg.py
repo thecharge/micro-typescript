@@ -23,7 +23,7 @@ SEC_PER_FAT = 1
 ROOT_ENTRIES = 16
 ROOT_SECTORS = (ROOT_ENTRIES * 32 + SECTOR - 1) // SECTOR  # = 1
 DATA_START = RESERVED + NUM_FATS * SEC_PER_FAT + ROOT_SECTORS  # sector 4
-LABEL = b"MTSCPY     "        # 11 bytes
+LABEL = b"MTSCPY-PICO"        # 11 bytes (FAT volume label max)
 
 import os
 
@@ -121,7 +121,7 @@ def _profile(board: str):
         return (
             "ports/stm32/boards/blackpill/disk.img",
             64,  # 32 KiB
-            b"MTSCBP     ",
+            b"MTSCPY-PILL",  # FAT label max 11 chars ("Black Pill" → PILL)
             _read("examples/board/blackpill-main.ts"),
             BLACKPILL_README,
         )

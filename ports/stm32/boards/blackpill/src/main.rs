@@ -1,44 +1,41 @@
 //! STM32F411 "Black Pill" firmware — Class-B silicon (Cortex-M4F, has FPU).
 //!
-//! USB OTG-FS composite: a Mass-Storage drive (MTSCBP) + CDC serial. Edit
+//! USB OTG-FS composite: a Mass-Storage drive (MTSC-1) + CDC serial, driven by
+//! the **TinyUSB** device stack via the board-agnostic `mtsc-usb` core (the
+//! pure-Rust synopsys driver was unreliable for MSC on this host). Edit
 //! `MAIN.TS` on the drive; the board compiles the TypeScript on-chip (using the
 //! Black-Pill pin map, so `LED`/`PC13`/`PA0` resolve) and runs it on the VM with
 //! the **NaN-box** value representation, with a real HAL: GPIO (any pin by
 //! port+pin), PWM on a timer pin (PA0/TIM2_CH1), the on-board LED (PC13,
-//! active-low) on/off, ADC + internal temperature sensor, delay/now, and
+//! active-low), ADC + internal temperature sensor, delay/now, and
 //! `serialReadByte` for host→board commands. `console.log` → serial.
+//!
+//! USB topology: TinyUSB owns enumeration + the BOT/ACM state machines (dwc2
+//! DCD); MSC SCSI reads/writes land in a `mtsc_fs::Volume` (the same image the
+//! on-chip compiler reads), and CDC bytes flow through a `mtsc_usb::Console`.
 
 #![no_std]
 #![no_main]
-// Register code writes `BASE + 0x00` to name the offset of a field at offset 0,
-// and the USB-MSC poll closure has an irreducibly nested type — both are clear
-// in context.
-#![allow(clippy::identity_op, clippy::type_complexity)]
+// Register code writes `BASE + 0x00` to name the offset of a field at offset 0.
+#![allow(clippy::identity_op)]
 
 extern crate alloc;
 
 use panic_halt as _;
 
 use core::fmt::Write as _;
-use core::ptr::{read_volatile, write_volatile};
+use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use cortex_m_rt::entry;
-use stm32f4xx_hal::otg_fs::{UsbBus, USB};
-use stm32f4xx_hal::pac;
+use stm32f4xx_hal::pac::{self, interrupt, Interrupt};
 use stm32f4xx_hal::prelude::*;
 
-use usb_device::class_prelude::UsbBusAllocator;
-use usb_device::device::{StringDescriptors, UsbDeviceState};
-use usb_device::prelude::{UsbDeviceBuilder, UsbVidPid};
-use usbd_serial::SerialPort;
-use usbd_storage::subclass::scsi::{Scsi, ScsiCommand};
-use usbd_storage::subclass::Command;
-use usbd_storage::transport::bbb::BulkOnly;
-
 use embedded_alloc::LlffHeap as Heap;
+
+use mtsc_usb::{tusb::TinyUsb, Console, Storage, UsbStack};
 
 use mtsc_core::halop;
 use mtsc_core::vm::{Config, Host, Slice};
@@ -53,39 +50,163 @@ mod gpio;
 #[global_allocator]
 static HEAP: Heap = Heap::empty();
 
+/// The built-in app drive image (FAT12 superfloppy), baked into flash.
 static DISK_IMG: &[u8] = include_bytes!("../disk.img");
 const DISK_BYTES: usize = 32768;
 const SECTOR: usize = 512;
-const BLOCKS: u32 = (DISK_BYTES / SECTOR) as u32;
 
+/// The app drive lives in a fixed static buffer (no heap), so the full 64 KiB
+/// heap is available to the on-chip compiler. MSC traffic and the compiler both
+/// use this single image.
 static mut DISK: [u8; DISK_BYTES] = [0u8; DISK_BYTES];
-/// USB OTG-FS endpoint memory (words). 4 endpoints on the F411.
-static mut EP_MEMORY: [u32; 320] = [0; 320];
+
+#[inline]
+fn disk() -> &'static mut [u8] {
+    // SAFETY: single-threaded; no overlapping &mut held across USB polls.
+    unsafe { &mut *addr_of_mut!(DISK) }
+}
+
+// --- Internal-flash persistence -----------------------------------------------
+// The drive image is persisted in flash sector 5 (0x0802_0000, 128 KiB), well
+// above the ~126 KiB firmware (sectors 0–4), so a bad disk write can never
+// corrupt the firmware and the board is always DFU-recoverable. Erase/program
+// run with interrupts masked; the F4 flash controller stalls the bus (not a
+// hang) during the op, so no RAM-resident routine is needed.
+
+const FLASH_BASE: u32 = 0x4002_3C00;
+const FLASH_SR: u32 = FLASH_BASE + 0x0C;
+const FLASH_CR: u32 = FLASH_BASE + 0x10;
+const FLASH_KEYR: u32 = FLASH_BASE + 0x04;
+const FLASH_DISK_ADDR: u32 = 0x0802_0000; // sector 5 start
+const FLASH_DISK_SECTOR: u32 = 5;
+
+#[inline]
+fn flash_busy() -> bool {
+    // SAFETY: read FLASH_SR.BSY (bit 16).
+    unsafe { read_volatile(FLASH_SR as *const u32) & (1 << 16) != 0 }
+}
+
+/// Persist the in-RAM disk to flash. Blocks (~1 s sector erase) with IRQs
+/// masked; only called on a debounced save, so the USB stall is brief and rare.
+fn flash_save_disk() {
+    cortex_m::interrupt::free(|_| {
+        // SAFETY: documented FLASH unlock/erase/program sequence (RM0383 §3.6),
+        // PSIZE x32 (Vdd = 3.3 V); the disk sector never overlaps the firmware.
+        unsafe {
+            while flash_busy() {}
+            // Unlock.
+            if read_volatile(FLASH_CR as *const u32) & (1 << 31) != 0 {
+                write_volatile(FLASH_KEYR as *mut u32, 0x4567_0123);
+                write_volatile(FLASH_KEYR as *mut u32, 0xCDEF_89AB);
+            }
+            // Clear any pending error/EOP flags.
+            write_volatile(FLASH_SR as *mut u32, (1 << 0) | (0xF << 4));
+            // Erase sector 5 (PSIZE=x32, SER, SNB=5, STRT).
+            write_volatile(FLASH_CR as *mut u32, (0b10 << 8) | (1 << 1) | (FLASH_DISK_SECTOR << 3));
+            write_volatile(FLASH_CR as *mut u32, read_volatile(FLASH_CR as *const u32) | (1 << 16));
+            while flash_busy() {}
+            write_volatile(FLASH_CR as *mut u32, read_volatile(FLASH_CR as *const u32) & !(1 << 1));
+            // Program word-by-word (PSIZE=x32, PG).
+            write_volatile(FLASH_CR as *mut u32, (0b10 << 8) | (1 << 0));
+            let src = disk();
+            let dst = FLASH_DISK_ADDR as *mut u32;
+            let mut i = 0;
+            while i < DISK_BYTES {
+                let w = u32::from_le_bytes([src[i], src[i + 1], src[i + 2], src[i + 3]]);
+                write_volatile(dst.add(i / 4), w);
+                while flash_busy() {}
+                i += 4;
+            }
+            write_volatile(FLASH_CR as *mut u32, read_volatile(FLASH_CR as *const u32) & !(1 << 0));
+            // Re-lock.
+            write_volatile(FLASH_CR as *mut u32, read_volatile(FLASH_CR as *const u32) | (1 << 31));
+        }
+    });
+}
+
+/// Load the persisted disk image from flash into RAM. Returns `true` if a valid
+/// FAT image (boot-sector signature 0x55AA) was found; `false` if flash is blank.
+fn flash_load_disk() -> bool {
+    let d = disk();
+    // SAFETY: memory-mapped read of the persisted sector.
+    unsafe { core::ptr::copy_nonoverlapping(FLASH_DISK_ADDR as *const u8, d.as_mut_ptr(), DISK_BYTES) }
+    d[510] == 0x55 && d[511] == 0xAA
+}
 
 const LED_ENCODED: u8 = 45; // PC13 (on-board LED, active-low)
 const PWM_PIN_ENCODED: u8 = 0; // PA0 = TIM2_CH1
 
-/// External crystal (HSE) frequency, in MHz. The WeAct Black Pill spec uses a
-/// **25 MHz** HSE (and a 32.768 kHz LSE for the RTC, unused here). USB needs an
-/// *exact* 48 MHz clock derived from this, so it MUST match the board. A
-/// mismatch shows up as `device descriptor read/64, error -110` on the host.
+/// External crystal (HSE) frequency, in MHz. The WeAct Black Pill uses a
+/// **25 MHz** HSE. USB needs an *exact* 48 MHz clock derived from this, so it
+/// MUST match the board; a mismatch shows up as `device descriptor read/64,
+/// error -110` on the host.
 const HSE_MHZ: u32 = 25;
 
-/// USB mode select. The STM32F411 OTG-FS has only **4 IN endpoints**, and a
-/// composite MSC+CDC needs all four at once (EP0 + CDC-notify + CDC-data +
-/// MSC-data), which breaks EP0 on this silicon. So this board picks ONE:
-///
-/// * `false` (default) → **MSC drive only** (`MTSCBP`): edit `MAIN.TS` on the
-///   drive, the board recompiles + runs it on save. No serial console.
-/// * `true` → **CDC serial only** ([`run_cdc`]): `console.log` + host control
-///   over `/dev/ttyACM`, program runs on-chip, but no editable drive.
-const CDC_ONLY: bool = cfg!(feature = "cdc-only");
+// --- Shared USB state (single-core; touched only from the cooperative loop) ---
 
-#[inline]
-fn disk() -> &'static mut [u8] {
-    // SAFETY: single-threaded; no overlapping &mut held across yields.
-    unsafe { &mut *core::ptr::addr_of_mut!(DISK) }
+/// MSC storage over the static `DISK` buffer. Records the time of the last
+/// write so the run loop can debounce "host finished saving" and recompile once
+/// writes settle. Reads zero-pad past the medium end so a host read-ahead can't
+/// stall the bulk transfer.
+struct DiskStore {
+    last_write_us: u32,
+    wrote: bool,
 }
+
+impl Storage for DiskStore {
+    fn block_count(&self) -> u32 {
+        (DISK_BYTES / SECTOR) as u32
+    }
+    fn read10(&mut self, lba: u32, offset: u32, buf: &mut [u8]) -> i32 {
+        let start = lba as usize * SECTOR + offset as usize;
+        let n = buf.len().min(DISK_BYTES.saturating_sub(start));
+        buf[..n].copy_from_slice(&disk()[start..start + n]);
+        for b in buf[n..].iter_mut() {
+            *b = 0;
+        }
+        buf.len() as i32
+    }
+    fn write10(&mut self, lba: u32, offset: u32, buf: &[u8]) -> i32 {
+        self.last_write_us = now_us();
+        self.wrote = true;
+        let start = lba as usize * SECTOR + offset as usize;
+        let n = buf.len().min(DISK_BYTES.saturating_sub(start));
+        disk()[start..start + n].copy_from_slice(&buf[..n]);
+        buf.len() as i32
+    }
+}
+
+static mut STORE: DiskStore = DiskStore { last_write_us: 0, wrote: false };
+static mut CONSOLE: Console = Console::new();
+
+fn store() -> &'static mut DiskStore {
+    // SAFETY: a plain static touched only from the cooperative loop / the USB
+    // callbacks (same core); the &mut is formed through a raw pointer.
+    unsafe { &mut *addr_of_mut!(STORE) }
+}
+fn console() -> &'static mut Console {
+    // SAFETY: a plain static touched only from the cooperative loop; the &mut is
+    // formed through a raw pointer (no reference to the named static).
+    unsafe { &mut *addr_of_mut!(CONSOLE) }
+}
+
+// TinyUSB's device-controller IRQ entry (the `tud_int_handler` macro aliases
+// this); queues USB events for `tud_task` to process in the main loop.
+extern "C" {
+    fn dcd_int_handler(rhport: u8);
+}
+
+#[interrupt]
+fn OTG_FS() {
+    // SAFETY: TinyUSB ISR entry; rhport 0 is the only device controller.
+    unsafe { dcd_int_handler(0) }
+}
+
+/// CMSIS core-clock global. TinyUSB's dwc2 PHY init reads it to compute the USB
+/// turnaround time; our HCLK/sysclk is 96 MHz (we never call
+/// `SystemCoreClockUpdate`, so a constant is correct).
+#[no_mangle]
+pub static SystemCoreClock: u32 = 96_000_000;
 
 // --- TIM5: free-running 1 MHz microsecond counter -----------------------------
 
@@ -118,13 +239,15 @@ fn now_us() -> u32 {
 
 const TIM2_BASE: u32 = 0x4000_0000;
 const GPIOA_BASE: u32 = 0x4002_0000;
+const RCC_AHB1ENR: u32 = 0x4002_3800 + 0x30;
+const RCC_AHB2ENR: u32 = 0x4002_3800 + 0x34;
 
 /// Configure PA0 as TIM2_CH1 PWM output (~1.4 kHz, 16-bit duty).
 fn pwm_init() {
     // SAFETY: one-time setup of PA0 alternate function and TIM2 channel 1.
     unsafe {
         // GPIOA clock + PA0 to AF1 (TIM2_CH1).
-        let ahb1 = (0x4002_3800 + 0x30) as *mut u32;
+        let ahb1 = RCC_AHB1ENR as *mut u32;
         write_volatile(ahb1, read_volatile(ahb1) | 1); // GPIOAEN
         let moder = GPIOA_BASE as *mut u32;
         write_volatile(moder, (read_volatile(moder) & !0b11) | 0b10); // PA0 alternate
@@ -147,6 +270,71 @@ fn pwm_init() {
 fn pwm_set_ch1(duty: u16) {
     // SAFETY: write the TIM2 channel-1 compare register.
     unsafe { write_volatile((TIM2_BASE + 0x34) as *mut u32, duty as u32) }
+}
+
+/// Route PA11 (DM) / PA12 (DP) to AF10 (OTG-FS) and enable the OTG-FS clock.
+/// The 48 MHz USB clock comes from `require_pll48clk()`; TinyUSB's dwc2 DCD then
+/// powers the embedded PHY. (The HAL's `USB::new` used to do this; we do it
+/// directly since the transport is now TinyUSB.)
+fn otg_pins_init() {
+    // SAFETY: one-time GPIO alternate-function + RCC clock-enable writes.
+    unsafe {
+        let moder = GPIOA_BASE as *mut u32;
+        let mut m = read_volatile(moder);
+        m &= !((0b11 << 22) | (0b11 << 24)); // clear PA11, PA12
+        m |= (0b10 << 22) | (0b10 << 24); // both to alternate-function
+        write_volatile(moder, m);
+
+        let ospeedr = (GPIOA_BASE + 0x08) as *mut u32;
+        write_volatile(ospeedr, read_volatile(ospeedr) | (0b11 << 22) | (0b11 << 24)); // high speed
+
+        let afrh = (GPIOA_BASE + 0x24) as *mut u32;
+        let mut a = read_volatile(afrh);
+        a &= !((0xF << 12) | (0xF << 16)); // clear PA11 (nibble 3), PA12 (nibble 4)
+        a |= (0xA << 12) | (0xA << 16); // AF10 (OTG_FS)
+        write_volatile(afrh, a);
+
+        // PA9 = VBUS sense, left as input/no-pull (matches TinyUSB's F4 BSP).
+        let pupdr = (GPIOA_BASE + 0x0C) as *mut u32;
+        write_volatile(pupdr, read_volatile(pupdr) & !(0b11 << 18)); // PA9 no-pull
+        write_volatile(moder, read_volatile(moder) & !(0b11 << 18)); // PA9 input
+
+        // Enable the OTG-FS clock, then force a peripheral reset so the core
+        // starts from a known state (this is what stm32f4xx-hal's USB::new did
+        // for us; without it a soft core reset alone left the PHY unconnected).
+        let ahb2enr = RCC_AHB2ENR as *mut u32;
+        write_volatile(ahb2enr, read_volatile(ahb2enr) | (1 << 7)); // OTGFSEN
+        let ahb2rstr = (0x4002_3800 + 0x14) as *mut u32;
+        write_volatile(ahb2rstr, read_volatile(ahb2rstr) | (1 << 7)); // OTGFSRST
+        let t = now_us();
+        while now_us().wrapping_sub(t) < 5 {}
+        write_volatile(ahb2rstr, read_volatile(ahb2rstr) & !(1 << 7));
+        let t = now_us();
+        while now_us().wrapping_sub(t) < 50 {} // let the core come out of reset
+    }
+}
+
+/// Force the OTG-FS device to connect without external VBUS sensing. The WeAct
+/// Black Pill does not route USB VBUS to PA9, so the dwc2 core never sees a
+/// valid session and never pulls up D+ (host sees nothing). This mirrors
+/// CircuitPython's `BOARD_NO_VBUS_SENSE` path: ignore VBUS (`NOVBUSSENS`, clear
+/// `VBUSBSEN/VBUSASEN`) and override B-session-valid (`GOTGCTL.BVALOEN|BVALOVAL`).
+/// Must run AFTER TinyUSB's `dcd_init` so it isn't overwritten.
+fn otg_no_vbus_sense() {
+    const OTG_FS: u32 = 0x5000_0000;
+    // SAFETY: OTG-FS is clocked + reset; these are the documented GCCFG/GOTGCTL
+    // override bits (RM0383 §22).
+    unsafe {
+        let gotgctl = OTG_FS as *mut u32; // offset 0x000
+        write_volatile(gotgctl, read_volatile(gotgctl) | (1 << 6) | (1 << 7)); // BVALOEN | BVALOVAL
+        let gccfg = (OTG_FS + 0x038) as *mut u32;
+        let mut g = read_volatile(gccfg);
+        g |= 1 << 16; // PWRDWN: FS PHY active
+        g |= 1 << 21; // NOVBUSSENS: ignore VBUS
+        g &= !(1 << 19); // VBUSBSEN off
+        g &= !(1 << 18); // VBUSASEN off
+        write_volatile(gccfg, g);
+    }
 }
 
 /// `analogWrite(pin, duty)`: PA0 → real PWM; the LED (PC13, active-low) and any
@@ -277,29 +465,6 @@ fn path_to_83(path: &str) -> Option<[u8; 11]> {
     Some(name)
 }
 
-/// FNV-1a hash of the current `MAIN.TS` + `PWMLED.TS` bytes on the RAM disk.
-/// Used to recompile only when the *source actually changes* — the host writes
-/// FAT metadata (e.g. the dirty bit) on mount, and recompiling on every such
-/// write would needlessly restart (or, on a failed compile, kill) the VM.
-fn source_hash() -> u32 {
-    let mut h: u32 = 0x811c_9dc5;
-    let mut acc = |s: &str| {
-        for b in s.bytes() {
-            h ^= b as u32;
-            h = h.wrapping_mul(0x0100_0193);
-        }
-    };
-    let mut main_src = String::new();
-    if fat12::read_file(disk(), b"MAIN    TS ", &mut main_src).is_some() {
-        acc(&main_src);
-    }
-    let mut pwm_src = String::new();
-    if fat12::read_file(disk(), b"PWMLED  TS ", &mut pwm_src).is_some() {
-        acc(&pwm_src);
-    }
-    h
-}
-
 fn build_module() -> Result<Module, String> {
     let mut main_src = String::new();
     if fat12::read_file(disk(), b"MAIN    TS ", &mut main_src).is_none() {
@@ -317,6 +482,22 @@ fn build_module() -> Result<Module, String> {
         let _ = write!(m, "{e}");
         m
     })
+}
+
+/// FNV-1a hash of the current `MAIN.TS` contents — used to tell a real edit
+/// from the OS's incidental FAT writes (mount dirty-bit, access times) so the
+/// auto-reload only fires on an actual source change.
+fn main_ts_hash() -> u64 {
+    let mut s = String::new();
+    if fat12::read_file(disk(), b"MAIN    TS ", &mut s).is_none() {
+        return 0;
+    }
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 fn make_vm(host: BlackPillHal) -> (Option<Vm<NanBox, BlackPillHal>>, String) {
@@ -348,93 +529,112 @@ fn err_vm(t: mtsc_core::Trap) -> (Option<Vm<NanBox, BlackPillHal>>, String) {
     (None, m)
 }
 
-// --- USB-MSC (SCSI) -----------------------------------------------------------
+#[entry]
+fn main() -> ! {
+    {
+        use core::mem::MaybeUninit;
+        const HEAP_SIZE: usize = 64 * 1024;
+        static mut HEAP_MEM: [MaybeUninit<u8>; HEAP_SIZE] = [MaybeUninit::uninit(); HEAP_SIZE];
+        // SAFETY: once, before any allocation.
+        unsafe { HEAP.init(core::ptr::addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
+    }
 
-#[derive(Default)]
-struct Io {
-    read_active: bool,
-    read_off: usize,
-    read_end: usize,
-    write_active: bool,
-    write_off: usize,
-    write_end: usize,
-}
+    let dp = pac::Peripherals::take().unwrap();
 
-fn inquiry_response() -> [u8; 36] {
-    let mut b = [0u8; 36];
-    b[1] = 0x80;
-    b[2] = 0x04;
-    b[3] = 0x02;
-    b[4] = 31;
-    b[8..16].copy_from_slice(b"MTSC-1  ");
-    b[16..32].copy_from_slice(b"BlackPill Disk  ");
-    b[32..36].copy_from_slice(b"1.0 ");
-    b
-}
-fn sense_response() -> [u8; 18] {
-    let mut b = [0u8; 18];
-    b[0] = 0x70;
-    b[7] = 10;
-    b
-}
+    // Clocks: HSE (25 MHz) → 96 MHz sysclk, exact 48 MHz USB (PLL48).
+    let rcc = dp.RCC.constrain();
+    let _clocks = rcc
+        .cfgr
+        .use_hse(HSE_MHZ.MHz())
+        .sysclk(96.MHz())
+        .pclk1(48.MHz())
+        .require_pll48clk()
+        .freeze();
 
-/// CDC-only runtime: the STM32F411 OTG-FS has only 4 IN endpoints, and the
-/// composite MSC+CDC needs all four at once (EP0 + CDC-notify + CDC-data +
-/// MSC-data), which breaks EP0 on this silicon. So when `DIAG_CDC_ONLY` is set
-/// we bring up **CDC serial only** (3 endpoints) and run the embedded `MAIN.TS`
-/// on-chip: the LED breathes via PWM, `console.log` streams to the serial port,
-/// and `serialReadByte()` receives host bytes. The drive (MSC) is unavailable
-/// in this mode — edit the program by reflashing or over serial. Never returns.
-fn run_cdc(usb_bus: &UsbBusAllocator<UsbBus<USB>>) -> ! {
-    let mut serial = SerialPort::new(usb_bus);
-    let mut usb_dev = UsbDeviceBuilder::new(usb_bus, UsbVidPid(0x16c0, 0x27dd))
-        .strings(&[StringDescriptors::default()
-            .manufacturer("MTSC-1")
-            .product("MTSC-1 BlackPill")
-            .serial_number("MTSCBP01")])
-        .unwrap()
-        .device_class(usbd_serial::USB_CLASS_CDC)
-        .build();
+    timer_init();
+    pwm_init();
+    otg_pins_init();
+
+    // Load the persisted drive from flash; if blank, seed the built-in image
+    // and persist it so a first boot leaves a valid saved disk.
+    if !flash_load_disk() {
+        disk()[..DISK_IMG.len().min(DISK_BYTES)]
+            .copy_from_slice(&DISK_IMG[..DISK_IMG.len().min(DISK_BYTES)]);
+        flash_save_disk();
+    }
+
+    // Hand the drive + console to the USB callbacks, then bring up TinyUSB.
+    let storage_ptr: *mut (dyn Storage + 'static) = store();
+    // SAFETY: `STORE`/`CONSOLE` are 'static and owned by the USB core hereafter.
+    unsafe { mtsc_usb::tusb::register(storage_ptr, addr_of_mut!(CONSOLE)) }
+
+    let mut usb = TinyUsb::new();
+    usb.init();
+    otg_no_vbus_sense(); // connect without external VBUS sensing (post dcd_init)
+    // SAFETY: enable the OTG-FS interrupt now that TinyUSB is initialised.
+    unsafe { cortex_m::peripheral::NVIC::unmask(Interrupt::OTG_FS) }
+
+    // PC13 heartbeat: visible proof the firmware is alive even if USB has an
+    // issue (LED toggling ≈ 2 Hz = running; dark = halted).
+    gpio::set_mode(LED_ENCODED, 1);
+    let mut last_blink_us = now_us();
+    let mut led = false;
 
     let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
     let mut started = false;
-    let mut outbox = String::new();
-    let mut out_off = 0usize;
-    let mut last_step = now_us();
+    let mut last_step_us = now_us();
+    let mut last_hash = 0u64; // MAIN.TS hash at the last run (auto-reload guard)
 
     loop {
         let now = now_us();
-        let polled = usb_dev.poll(&mut [&mut serial]);
+        usb.poll();
 
-        // Compile + start the embedded MAIN.TS once the host has enumerated us.
-        if !started && usb_dev.state() == UsbDeviceState::Configured {
-            started = true;
-            let (nvm, banner) = make_vm(BlackPillHal::new());
-            vm = nvm;
-            outbox.push_str(&banner);
-            // One-time OTG diagnostic (no ST-Link needed). `cid` is the OTG core
-            // id the USB crate uses to decide VBUS-sense config; `gccfg` is the
-            // live setting (bit21 = NOVBUSSENS for F429-like / VBDEN for
-            // F446-like). This tells us whether VBUS sensing is left enabled.
-            // SAFETY: read-only access to two OTG-FS global registers.
-            let cid = unsafe { read_volatile(0x5000_003C as *const u32) };
-            let gccfg = unsafe { read_volatile(0x5000_0038 as *const u32) };
-            let _ = write!(outbox, "OTG cid={cid:#010x} gccfg={gccfg:#010x}\r\n");
+        // Heartbeat until the program starts (then it owns the LED).
+        if !started && now.wrapping_sub(last_blink_us) >= 250_000 {
+            last_blink_us = now;
+            led = !led;
+            gpio::write(LED_ENCODED, led);
         }
 
-        if polled {
-            let mut scratch = [0u8; 64];
-            if let Ok(count) = serial.read(&mut scratch) {
+        // Deliver host→board serial bytes to `serialReadByte()`.
+        let mut scratch = [0u8; 64];
+        let count = console().read(&mut scratch);
+        if count > 0 {
+            if let Some(v) = vm.as_mut() {
                 for &b in &scratch[..count] {
-                    if let Some(v) = vm.as_mut() {
-                        v.host_mut().push_rx(b); // deliver to serialReadByte()
-                    }
+                    v.host_mut().push_rx(b);
                 }
             }
         }
 
-        if vm.is_some() && now.wrapping_sub(last_step) >= 6_000 {
-            last_step = now;
+        // Defer the first on-chip compile until enumeration completes: the
+        // compile is the one long blocking step, and blocking before the host
+        // has configured us would stall enumeration.
+        if !started && usb.mounted() {
+            started = true;
+            let (nvm, banner) = make_vm(BlackPillHal::new());
+            vm = nvm;
+            console().write(banner.as_bytes());
+            last_hash = main_ts_hash();
+        }
+
+        // A settled host save: if MAIN.TS actually changed, persist it and reboot
+        // to run it (CircuitPython-style auto-reload). A clean reset re-enumerates
+        // USB and re-runs MAIN.TS from the persisted image, so the new behavior +
+        // console.log appear without a manual power cycle. Writes that don't change
+        // MAIN.TS (the OS's mount dirty-bit / timestamps) are ignored so the board
+        // doesn't reset-loop.
+        if store().wrote && now.wrapping_sub(store().last_write_us) > 400_000 {
+            store().wrote = false;
+            if started && main_ts_hash() != last_hash {
+                flash_save_disk();
+                cortex_m::peripheral::SCB::sys_reset();
+            }
+        }
+
+        // Step the VM in small slices so USB stays serviced.
+        if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {
+            last_step_us = now;
             let mut finished = false;
             if let Some(v) = vm.as_mut() {
                 match v.run_slice() {
@@ -452,234 +652,8 @@ fn run_cdc(usb_bus: &UsbBusAllocator<UsbBus<USB>>) -> ! {
                 }
                 if !v.host().out.is_empty() {
                     let s = core::mem::take(&mut v.host_mut().out);
-                    outbox.push_str(&s);
+                    console().write(s.as_bytes());
                 }
-            }
-            if finished {
-                vm = None;
-            }
-        }
-
-        if out_off < outbox.len() {
-            if let Ok(c) = serial.write(&outbox.as_bytes()[out_off..]) {
-                out_off += c;
-            }
-        } else if !outbox.is_empty() {
-            outbox.clear();
-            out_off = 0;
-        }
-    }
-}
-
-#[entry]
-fn main() -> ! {
-    {
-        use core::mem::MaybeUninit;
-        const HEAP_SIZE: usize = 64 * 1024;
-        static mut HEAP_MEM: [MaybeUninit<u8>; HEAP_SIZE] = [MaybeUninit::uninit(); HEAP_SIZE];
-        // SAFETY: once, before any allocation.
-        unsafe { HEAP.init(core::ptr::addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
-    }
-    disk()[..DISK_IMG.len().min(DISK_BYTES)]
-        .copy_from_slice(&DISK_IMG[..DISK_IMG.len().min(DISK_BYTES)]);
-
-    let dp = pac::Peripherals::take().unwrap();
-
-    // Clocks: HSE (8 or 25 MHz, see HSE_MHZ) → 96 MHz sysclk, exact 48 MHz USB.
-    let rcc = dp.RCC.constrain();
-    let clocks = rcc
-        .cfgr
-        .use_hse(HSE_MHZ.MHz())
-        .sysclk(96.MHz())
-        .pclk1(48.MHz())
-        .require_pll48clk()
-        .freeze();
-
-    timer_init();
-    pwm_init();
-
-    // USB OTG-FS on PA11 (DM) / PA12 (DP).
-    let gpioa = dp.GPIOA.split();
-    let usb = USB::new(
-        (dp.OTG_FS_GLOBAL, dp.OTG_FS_DEVICE, dp.OTG_FS_PWRCLK),
-        (gpioa.pa11, gpioa.pa12),
-        &clocks,
-    );
-    // SAFETY: EP_MEMORY is used only here to back the single USB bus.
-    let usb_bus: UsbBusAllocator<UsbBus<USB>> =
-        UsbBus::new(usb, unsafe { &mut *core::ptr::addr_of_mut!(EP_MEMORY) });
-
-    if CDC_ONLY {
-        run_cdc(&usb_bus); // never returns
-    }
-
-    // MSC-only: just the mass-storage class (EP0 + bulk IN/OUT = 2 endpoints),
-    // well within the F411's budget. No CDC/serial in this mode.
-    let mut scsi = Scsi::new(&usb_bus, 64, 0, [0u8; 512]).expect("scsi");
-    let mut usb_dev = UsbDeviceBuilder::new(&usb_bus, UsbVidPid(0x16c0, 0x27dd))
-        .strings(&[StringDescriptors::default()
-            .manufacturer("MTSC-1")
-            .product("MTSC-1 BlackPill")
-            .serial_number("MTSCBP01")])
-        .unwrap()
-        .build();
-
-    let mut io = Io::default();
-    let mut dirty = false;
-    let mut last_write_us = now_us();
-    let mut last_step_us = now_us();
-
-    // Defer the first on-chip compile until USB is fully enumerated: the
-    // compile is the one long blocking step, and blocking before the host has
-    // read our descriptors makes enumeration fail (descriptor read timeout).
-    let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
-    let mut started = false;
-    let mut src_hash: u32 = 0;
-
-    loop {
-        let now = now_us();
-        usb_dev.poll(&mut [&mut scsi]);
-
-        // Once the host has configured us, run the initial compile (once).
-        if !started && usb_dev.state() == UsbDeviceState::Configured {
-            started = true;
-            let (nvm, _banner) = make_vm(BlackPillHal::new());
-            vm = nvm;
-            src_hash = source_hash();
-        }
-
-        let _ =
-            scsi.poll(|mut cmd: Command<ScsiCommand, Scsi<BulkOnly<UsbBus<USB>, [u8; 512]>>>| {
-                let d = disk();
-                match &cmd.kind {
-                    ScsiCommand::TestUnitReady => cmd.pass(),
-                    ScsiCommand::Inquiry { .. } => {
-                        let _ = cmd.try_write_data_all(&inquiry_response());
-                        cmd.pass();
-                    }
-                    ScsiCommand::RequestSense { .. } => {
-                        let _ = cmd.try_write_data_all(&sense_response());
-                        cmd.pass();
-                    }
-                    ScsiCommand::ReadCapacity10 => {
-                        let mut b = [0u8; 8];
-                        b[0..4].copy_from_slice(&(BLOCKS - 1).to_be_bytes());
-                        b[4..8].copy_from_slice(&(SECTOR as u32).to_be_bytes());
-                        let _ = cmd.try_write_data_all(&b);
-                        cmd.pass();
-                    }
-                    ScsiCommand::ReadFormatCapacities { .. } => {
-                        let mut b = [0u8; 12];
-                        b[3] = 8;
-                        b[4..8].copy_from_slice(&BLOCKS.to_be_bytes());
-                        b[8] = 0x02;
-                        let bl = (SECTOR as u32).to_be_bytes();
-                        b[9..12].copy_from_slice(&bl[1..]);
-                        let _ = cmd.try_write_data_all(&b);
-                        cmd.pass();
-                    }
-                    ScsiCommand::ModeSense6 { .. } => {
-                        let b = [0x03u8, 0, 0, 0];
-                        let _ = cmd.try_write_data_all(&b);
-                        cmd.pass();
-                    }
-                    ScsiCommand::ModeSense10 { .. } => {
-                        let b = [0u8, 6, 0, 0, 0, 0, 0, 0];
-                        let _ = cmd.try_write_data_all(&b);
-                        cmd.pass();
-                    }
-                    ScsiCommand::Read { lba, len } => {
-                        if !io.read_active {
-                            io.read_off = *lba as usize * SECTOR;
-                            io.read_end = io.read_off + *len as usize * SECTOR;
-                            io.read_active = true;
-                        }
-                        // Deliver the FULL requested length: real disk bytes
-                        // where present, zeros past the end. This keeps the data
-                        // phase residue exact (reaches 0) so we never send a
-                        // short packet that some hosts hang on (usbd-storage
-                        // bbb.rs note), and the command always completes. A read
-                        // past the 32 KB disk (kernel partition probe / read-
-                        // ahead) returns zeros instead of stalling. See
-                        // fix-msc-read-overrun.
-                        if io.read_off < io.read_end {
-                            let r = if io.read_off < d.len() {
-                                let e = io.read_end.min(d.len());
-                                cmd.write_data(&d[io.read_off..e])
-                            } else {
-                                let zeros = [0u8; SECTOR];
-                                let want = (io.read_end - io.read_off).min(SECTOR);
-                                cmd.write_data(&zeros[..want])
-                            };
-                            if let Ok(n) = r {
-                                io.read_off += n;
-                            }
-                        }
-                        if io.read_off >= io.read_end {
-                            io.read_active = false;
-                            cmd.pass();
-                        }
-                    }
-                    ScsiCommand::Write { lba, len } => {
-                        if !io.write_active {
-                            io.write_off = *lba as usize * SECTOR;
-                            io.write_end = io.write_off + *len as usize * SECTOR;
-                            io.write_active = true;
-                        }
-                        // Consume the FULL requested length so the data phase
-                        // completes; store real disk bytes where present, sink
-                        // (discard) any bytes past the end of the 32 KB disk.
-                        if io.write_off < io.write_end {
-                            let r = if io.write_off < d.len() {
-                                let e = io.write_end.min(d.len());
-                                cmd.read_data(&mut d[io.write_off..e])
-                            } else {
-                                let mut sink = [0u8; SECTOR];
-                                let want = (io.write_end - io.write_off).min(SECTOR);
-                                cmd.read_data(&mut sink[..want])
-                            };
-                            if let Ok(n) = r {
-                                io.write_off += n;
-                            }
-                        }
-                        if io.write_off >= io.write_end {
-                            io.write_active = false;
-                            dirty = true;
-                            last_write_us = now;
-                            cmd.pass();
-                        }
-                    }
-                    _ => cmd.fail(),
-                }
-            });
-
-        // Host saved a file: recompile + rerun ONLY when the source actually
-        // changed (ignore the host's FAT-metadata writes), and only swap in the
-        // new program if it compiles — otherwise keep the running VM alive.
-        if dirty && now.wrapping_sub(last_write_us) > 400_000 {
-            dirty = false;
-            let h = source_hash();
-            if h != src_hash {
-                let (nvm, _banner) = make_vm(BlackPillHal::new());
-                if nvm.is_some() {
-                    pwm_set_ch1(0);
-                    vm = nvm;
-                    src_hash = h;
-                }
-            }
-        }
-
-        if vm.is_some() && now.wrapping_sub(last_step_us) >= 6_000 {
-            last_step_us = now;
-            let mut finished = false;
-            if let Some(v) = vm.as_mut() {
-                match v.run_slice() {
-                    Slice::Done(_) | Slice::Trap(_) => finished = true,
-                    _ => {}
-                }
-                // No serial sink in MSC mode: drop console output so the
-                // buffer can't grow without bound on a logging program.
-                v.host_mut().out.clear();
             }
             if finished {
                 vm = None;

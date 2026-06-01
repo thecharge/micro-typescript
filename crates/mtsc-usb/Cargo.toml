@@ -3,6 +3,20 @@ name = "mtsc-usb"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "MSC + CDC bindings over a UsbStack trait"
+description = "Board-agnostic USB device core: composite MSC+CDC over a UsbStack trait, with a TinyUSB FFI transport (SYS-SPEC §5.4)"
 
 [dependencies]
+# The storage abstraction the MSC class serves SCSI reads/writes from. The same
+# BlockDevice/Volume the firmware and emulator use — single source of truth.
+mtsc-fs = { path = "../mtsc-fs" }
+
+[features]
+default = []
+# Compile + link the bundled TinyUSB C stack (device-only build). Enabled by the
+# board firmware; requires an ARM C cross-compiler (gcc-arm-none-eabi) and the
+# tinyusb sources (see build.rs). Host builds/tests leave this off and exercise
+# the pure-Rust core (descriptors, the SCSI->BlockDevice bridge, the CDC ring).
+tinyusb = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }

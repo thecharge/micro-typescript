@@ -11,25 +11,21 @@ test = false
 bench = false
 doctest = false
 
-[features]
-# Bring up CDC serial only (3 endpoints) instead of the MSC drive. The F411
-# OTG-FS cannot do both at once; this build streams console.log over serial and
-# is the one used for engine bring-up / debugging. Built by `make blackpill-flash-cdc`.
-cdc-only = []
-
 [dependencies]
 cortex-m = "0.7"
 cortex-m-rt = "0.7"
 panic-halt = "0.2"
 embedded-alloc = "0.6"
 
-# STM32F411 HAL: clocks, USB OTG-FS peripheral wrapper, ADC.
-stm32f4xx-hal = { version = "0.21", features = ["stm32f411", "otg-fs", "usb_fs"] }
+# STM32F411 HAL: clocks (PLL48 for USB) + ADC. The USB transport is TinyUSB
+# (mtsc-usb), not the pure-Rust synopsys driver, so no otg-fs/usb_fs features.
+stm32f4xx-hal = { version = "0.21", features = ["stm32f411"] }
 
-# USB stack (composite MSC + CDC), same classes as the Pico port.
-usb-device = "0.3"
-usbd-serial = "0.2"
-usbd-storage = { version = "2.0.0", default-features = false, features = ["bbb", "scsi"] }
+# Board-agnostic USB device core + the TinyUSB FFI transport (dwc2 DCD). The C
+# build env (TINYUSB_PATH / TUSB_CONFIG_DIR / CMSIS includes) is in
+# .cargo/config.toml.
+mtsc-usb = { path = "../../../../crates/mtsc-usb", features = ["tinyusb"] }
+mtsc-fs = { path = "../../../../crates/mtsc-fs" }
 
 # The engine, built with the NaN-box representation (FPU / Class-B silicon).
 mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, features = ["nanbox"] }
@@ -46,10 +42,3 @@ debug = 2
 
 # Detach from the host workspace: this crate is built only for thumbv7em.
 [workspace]
-
-# Use a vendored copy of synopsys-usb-otg with the bulk-IN TX FIFO sized like
-# the WeAct reference HAL (128 words) instead of the crate's 16-word minimum,
-# which starves bulk-IN reads on the F411 OTG-FS. Only the FIFO allocation in
-# src/endpoint_memory.rs differs from the published 0.4.0 crate.
-[patch.crates-io]
-synopsys-usb-otg = { path = "../../vendor/synopsys-usb-otg" }

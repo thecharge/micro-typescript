@@ -210,6 +210,46 @@ pub fn run_files(main: &str, modules: &[(&str, &str)]) -> Result<EmuResult, Stri
     run_module(module, MockHal::new())
 }
 
+/// Map an import path (e.g. `"./pwmled"`) to its 8.3 FAT name (`b"PWMLED  TS "`),
+/// matching the on-device resolver so the emulator reads imports from the same
+/// FAT volume the firmware would.
+fn path_to_83(path: &str) -> Option<[u8; 11]> {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    let stem = base.split('.').next().unwrap_or(base);
+    if stem.is_empty() || stem.len() > 8 {
+        return None;
+    }
+    let mut name = [b' '; 11];
+    for (i, ch) in stem.bytes().enumerate() {
+        name[i] = ch.to_ascii_uppercase();
+    }
+    name[8] = b'T';
+    name[9] = b'S';
+    name[10] = b' ';
+    Some(name)
+}
+
+/// Run the `MAIN.TS` stored on a persistent [`Volume`](mtsc_fs::Volume),
+/// resolving `import`s from the same volume, for the given board. This exercises
+/// the exact on-device path — storage → on-chip compile → VM — so a host test
+/// can prove the edit → persist → recompile → run loop end to end.
+pub fn run_volume<B: mtsc_fs::BlockDevice>(
+    vol: &mtsc_fs::Volume<B>,
+    board: Board,
+) -> Result<EmuResult, String> {
+    let mut main = String::new();
+    vol.read_file(b"MAIN    TS ", &mut main).ok_or_else(|| "MAIN.TS not found".to_string())?;
+    let mut resolver = |path: &str| -> Option<String> {
+        let name = path_to_83(path)?;
+        let mut s = String::new();
+        vol.read_file(&name, &mut s)?;
+        Some(s)
+    };
+    let module = mtsc_resident::compile_with_board(&main, &mut resolver, &board.pins())
+        .map_err(|e| format!("compile error: {e}"))?;
+    run_module(module, MockHal::new())
+}
+
 /// Run a module under the default (tagged) representation.
 fn run_module(module: mtsc_core::Module, hal: MockHal) -> Result<EmuResult, String> {
     run_module_v::<Tagged>(module, hal)

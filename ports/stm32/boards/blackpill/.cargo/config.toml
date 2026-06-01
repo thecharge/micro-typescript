@@ -1,6 +1,15 @@
 [build]
 target = "thumbv7em-none-eabihf"
 
+# TinyUSB C build inputs for mtsc-usb's build.rs (the dwc2 DCD for the F411).
+# Paths to the fetched TinyUSB + ST CMSIS sources in the reference checkout.
+[env]
+TINYUSB_PATH = "/home/thecharge/contribute/circuitpython/lib/tinyusb"
+TUSB_CONFIG_DIR = { value = "tusb", relative = true }
+MTSC_USB_DCD = "dwc2"
+TUSB_INCLUDE = "/home/thecharge/contribute/circuitpython/ports/stm/st_driver/cmsis_device_f4/Include:/home/thecharge/contribute/circuitpython/lib/cmsis/inc"
+TUSB_DEFINES = "STM32F411xE"
+
 [target.thumbv7em-none-eabihf]
 rustflags = [
     "-C", "link-arg=--nmagic",

@@ -19,3 +19,4 @@ mtsc-value = { path = "../mtsc-value", default-features = false, features = ["ta
 mtsc-mem = { path = "../mtsc-mem" }
 mtsc-hal = { path = "../mtsc-hal" }
 mtsc-resident = { path = "../mtsc-resident" }
+mtsc-fs = { path = "../mtsc-fs" }
