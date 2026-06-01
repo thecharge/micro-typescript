@@ -107,11 +107,12 @@ def build_fat(chains) -> bytes:
 BLACKPILL_README = b"""MTSC-1 Black Pill (STM32F411) - edit TypeScript, drive the LED.
 
   PWMLED.TS  a class (PwmLed) over the built-in analogWrite(pin, duty)
-  MAIN.TS    breathes PA0 (TIM2_CH1) and blinks the on-board LED (PC13)
+  MAIN.TS    breathes the on-board LED (PC13) - the same program as the Pico
 
-Edit MAIN.TS and SAVE. The board recompiles on-chip and runs it. The pin
-names LED (=PC13) and PA0 resolve for this board. console.log output goes
-to the USB serial port (/dev/ttyACM0, or: make blackpill-monitor).
+Edit MAIN.TS (e.g. change `step` or `max`) and SAVE. The board recompiles
+on-chip and runs it; `LED` resolves to PC13, which the firmware software-PWMs
+so it fades. console.log output goes to the USB serial port (/dev/ttyACM0,
+or: make blackpill-monitor).
 """
 
 
@@ -122,7 +123,7 @@ def _profile(board: str):
             "ports/stm32/boards/blackpill/disk.img",
             64,  # 32 KiB
             b"MTSCPY-PILL",  # FAT label max 11 chars ("Black Pill" → PILL)
-            _read("examples/board/blackpill-main.ts"),
+            MAIN_TS,  # same breathing program as the Pico (examples/main.ts)
             BLACKPILL_README,
         )
     # default: pico

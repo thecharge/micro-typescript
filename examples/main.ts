@@ -1,15 +1,15 @@
-// Index: breathe the onboard LED (GP25) using the PwmLed class.
-// EDIT ME: change `step` for speed, or `max` for peak brightness (0..65535).
+// Breathe the on-board LED (GP25 Pico / PC13 Pill) ~2s. EDIT step/ms for speed.
 import { PwmLed } from "./pwmled";
 
-let led = new PwmLed(25);
+let led = new PwmLed(LED);
 let max: number = 65535;
-let step: number = 2048;
+let step: number = 512;
 let duty: number = 0;
 
 while (true) {
-    led.setBrightness(duty);
-    duty = duty + step;
-    if (duty >= max) { step = 0 - step; }
-    if (duty <= 0) { step = 0 - step; }
+  led.setBrightness(duty);
+  delay(8);
+  duty = duty + step;
+  if (duty > max) { duty = max; step = 0 - step; }
+  if (duty < 0) { duty = 0; step = 0 - step; }
 }

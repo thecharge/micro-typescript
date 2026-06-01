@@ -25,6 +25,7 @@ use panic_halt as _;
 
 use core::fmt::Write as _;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
+use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -337,14 +338,37 @@ fn otg_no_vbus_sense() {
     }
 }
 
-/// `analogWrite(pin, duty)`: PA0 → real PWM; the LED (PC13, active-low) and any
+/// Desired duty (0..65535) for the on-board LED's software PWM, set by
+/// `analogWrite(LED, ..)` and serviced in the main loop. `LED_PWM_ACTIVE` lets
+/// `digitalWrite(LED, ..)` take the pin back (host-control program, etc.).
+static LED_DUTY: AtomicU16 = AtomicU16::new(0);
+static LED_PWM_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Drive the on-board LED (PC13, active-low, no timer channel) for one instant
+/// of software PWM from the duty `analogWrite(LED, ..)` last stored. Called from
+/// the main loop AND from inside `delay()`, so the LED keeps breathing while a
+/// program is blocked in a delay (a busy-wait that would otherwise freeze it).
+/// Timestamp comparison (not edge counting) is robust to the call rate; the
+/// ~250 Hz carrier is above flicker fusion.
+#[inline]
+fn service_led_pwm() {
+    if LED_PWM_ACTIVE.load(Ordering::Relaxed) {
+        let duty = LED_DUTY.load(Ordering::Relaxed) as u32;
+        let lit = (now_us() % 4_000) < duty * 4_000 / 65_536;
+        gpio::write(LED_ENCODED, !lit);
+    }
+}
+
+/// `analogWrite(pin, duty)`: PA0 → real hardware PWM; the on-board LED (PC13,
+/// active-low, no timer channel) → software PWM serviced in the main loop; any
 /// other pin → on/off threshold via GPIO.
 fn pwm_apply(pin: u8, duty: u16) {
     if pin == PWM_PIN_ENCODED {
         pwm_set_ch1(duty);
     } else if pin == LED_ENCODED {
         gpio::set_mode(pin, 1); // output
-        gpio::write(pin, duty == 0); // active-low: duty>0 → drive low → LED on
+        LED_DUTY.store(duty, Ordering::Relaxed);
+        LED_PWM_ACTIVE.store(true, Ordering::Relaxed);
     } else {
         gpio::set_mode(pin, 1);
         gpio::write(pin, duty != 0);
@@ -399,7 +423,12 @@ impl Host<NanBox> for BlackPillHal {
             }
             halop::GPIO_SET => {
                 let v = n as u64;
-                gpio::write((v >> 1) as u8, (v & 1) != 0);
+                let pin = (v >> 1) as u8;
+                if pin == LED_ENCODED {
+                    // digitalWrite(LED, ..) reclaims the LED from software PWM.
+                    LED_PWM_ACTIVE.store(false, Ordering::Relaxed);
+                }
+                gpio::write(pin, (v & 1) != 0);
                 NanBox::undefined()
             }
             halop::GPIO_GET => NanBox::from_number(if gpio::read(n as u8) { 1.0 } else { 0.0 }),
@@ -409,7 +438,12 @@ impl Host<NanBox> for BlackPillHal {
             halop::DELAY => {
                 let ms = n as u32;
                 let start = now_us();
-                while now_us().wrapping_sub(start) < ms.saturating_mul(1000) {}
+                while now_us().wrapping_sub(start) < ms.saturating_mul(1000) {
+                    // Keep the LED's software PWM alive during the wait so a
+                    // `delay()`-paced program (e.g. the breathing LED) still
+                    // fades instead of freezing at one on/off level.
+                    service_led_pwm();
+                }
                 NanBox::undefined()
             }
             halop::SERIAL_READ => {
@@ -574,11 +608,9 @@ fn main() -> ! {
     // SAFETY: enable the OTG-FS interrupt now that TinyUSB is initialised.
     unsafe { cortex_m::peripheral::NVIC::unmask(Interrupt::OTG_FS) }
 
-    // PC13 heartbeat: visible proof the firmware is alive even if USB has an
-    // issue (LED toggling ≈ 2 Hz = running; dark = halted).
+    // PC13 is the on-board LED, owned by the running TypeScript program via
+    // analogWrite(LED, ..); the loop software-PWMs it from the duty TS sets.
     gpio::set_mode(LED_ENCODED, 1);
-    let mut last_blink_us = now_us();
-    let mut led = false;
 
     let mut vm: Option<Vm<NanBox, BlackPillHal>> = None;
     let mut started = false;
@@ -589,12 +621,11 @@ fn main() -> ! {
         let now = now_us();
         usb.poll();
 
-        // Heartbeat until the program starts (then it owns the LED).
-        if !started && now.wrapping_sub(last_blink_us) >= 250_000 {
-            last_blink_us = now;
-            led = !led;
-            gpio::write(LED_ENCODED, led);
-        }
+        // Software-PWM the on-board LED (PC13) from the duty the TypeScript
+        // program last set via analogWrite(LED, ..). The breath pattern lives in
+        // TS; this just reproduces the requested brightness (also done inside
+        // delay(), so the LED keeps fading while a program is delaying).
+        service_led_pwm();
 
         // Deliver host→board serial bytes to `serialReadByte()`.
         let mut scratch = [0u8; 64];

@@ -435,13 +435,8 @@ fn main() -> ! {
         let now = now_us();
         let polled = usb_dev.poll(&mut [&mut scsi, &mut serial]);
 
-        // Continuous breathing heartbeat on the LED until the program starts
-        // (then the program drives it) — there is always a pulsing light.
-        if !started {
-            let phase = (now / 8) % 131_072;
-            let duty = if phase < 65_536 { phase } else { 131_071 - phase } as u16;
-            pwm_set_led(duty);
-        }
+        // The on-board LED (GP25) is owned by the running TypeScript program via
+        // analogWrite(LED, ..) → PWM_SET → pwm_set_led; no firmware heartbeat.
 
         if !started && usb_dev.state() == UsbDeviceState::Configured {
             started = true;
