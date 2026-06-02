@@ -51,8 +51,11 @@ const PROGRAM: &str = include_str!("radio_prog.ts");
 
 /// `?rgb=` from the last request (0xRRGGBB), or -1 (consumed by `httpParam`).
 static RGB_PARAM: AtomicI32 = AtomicI32::new(-1);
-/// The HTML body the TypeScript program last set via `httpServe`.
-static PAGE: Mutex<RefCell<String>> = Mutex::new(RefCell::new(String::new()));
+/// The HTML body the TypeScript program last set via `httpServe`. Shared between
+/// the (sync) VM and the (async) HTTP task; every `critical_section` access is a
+/// pointer-only `Option` swap — NEVER alloc/copy with interrupts off, or
+/// esp-radio asserts and resets the chip.
+static PAGE: Mutex<RefCell<Option<String>>> = Mutex::new(RefCell::new(None));
 
 // --- WS2812 on GPIO8 (cycle-timed bit-bang in a critical section) -------------
 
@@ -123,7 +126,11 @@ impl Host<Tagged> for RadioHal {
     }
     fn hal_call_str(&mut self, op: u16, arg: &str) -> Tagged {
         if op == halop::HTTP_SERVE {
-            critical_section::with(|cs| *PAGE.borrow(cs).borrow_mut() = String::from(arg));
+            // Allocate the new page OUTSIDE the critical section; only swap the
+            // pointer with interrupts off; drop the old one outside too.
+            let new = String::from(arg);
+            let old = critical_section::with(|cs| PAGE.borrow(cs).borrow_mut().replace(new));
+            drop(old);
         }
         Tagged::undefined()
     }
@@ -247,17 +254,28 @@ async fn http_server(stack: Stack<'static>) {
                 .write_all(b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nok")
                 .await;
         } else {
-            // Root load: serve the page the TypeScript program built.
-            let body = critical_section::with(|cs| PAGE.borrow(cs).borrow().clone());
-            let body = if body.is_empty() {
-                String::from("<html><body>starting TypeScript...</body></html>")
+            // Root load: serve the page the TypeScript program built. Take it out
+            // by pointer swap (interrupts off only for the swap), write headers +
+            // body separately (no alloc under the lock), then put it back.
+            let page = critical_section::with(|cs| PAGE.borrow(cs).borrow_mut().take());
+            let _ = socket
+                .write_all(b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n")
+                .await;
+            if let Some(body) = page {
+                let _ = socket.write_all(body.as_bytes()).await;
+                let stale = critical_section::with(|cs| {
+                    let mut slot = PAGE.borrow(cs).borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(body);
+                        None
+                    } else {
+                        Some(body) // VM produced a newer page; drop ours (outside CS)
+                    }
+                });
+                drop(stale);
             } else {
-                body
-            };
-            let resp = alloc::format!(
-                "HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n{body}"
-            );
-            let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.write_all(b"<html><body>starting TypeScript...</body></html>").await;
+            }
         }
         let _ = socket.flush().await;
         Timer::after(Duration::from_millis(100)).await;

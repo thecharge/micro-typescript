@@ -241,6 +241,15 @@ esp32c6-radio-host: ## Build + flash the radio firmware with host tools (no Podm
 	cd $(C6_DIR) && cargo build --release --features radio
 	espflash flash --port $(C6_PORT) $(C6_ELF)
 
+# --- debugging: capture + symbolicate crashes ---
+.PHONY: esp32c6-debug
+esp32c6-debug: ## Monitor with panic/backtrace symbolication (espflash --elf)
+	espflash monitor --port $(C6_PORT) --elf $(C6_ELF)
+
+.PHONY: esp32c6-capture
+esp32c6-capture: ## Capture the UART and decode any crash backtrace (trigger the crash while it runs)
+	python3 tools/esp32c6_capture.py --port $(C6_PORT) --elf $(C6_ELF) --seconds $(or $(SECONDS),120)
+
 # ---- aggregate -----------------------------------------------------------
 
 .PHONY: ci

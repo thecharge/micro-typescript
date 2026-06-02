@@ -97,6 +97,23 @@ WiFi scan sees `MTSC-C61`.) The default (non-radio) firmware — UART console,
 on-chip TS, WS2812 — is unchanged; the radio profile is a separate async entry.
 BLE-HID keyboard (via `trouble-host`) is the next radio piece.
 
+## Debugging crashes
+
+On a panic, esp-backtrace prints `panicked at …` + raw `0x42xxxxxx` addresses; on
+a reset the ROM prints `rst:0x..`. Two ways to make that actionable:
+
+```bash
+make esp32c6-debug      # espflash monitor --elf: live, symbolicates panics
+make esp32c6-capture    # reads the UART for 120s and decodes any backtrace to
+                        # function (file:line) via llvm-addr2line — trigger the
+                        # crash (e.g. change a colour) while it runs
+```
+
+**Hard rule learned here:** in the `radio` profile, **never disable interrupts**
+(no `critical_section` around anything slow) and never alloc/copy with interrupts
+off — esp-radio asserts and resets the chip on interrupt latency. The WS2812
+bit-bang runs un-masked; the shared page is swapped by pointer only.
+
 ## Status / not yet done
 
 - **USB HID:** not possible over USB on this chip — there is no USB-OTG, only
