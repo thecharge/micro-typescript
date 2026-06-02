@@ -45,6 +45,15 @@ This **replaces** the firmware's "no interrupts / masked `mstatus`" model: esp-r
 needs interrupts + the `esp-rtos` scheduler, so the radio profile is an
 Embassy-async firmware (the console/TS/WS2812 logic moves into an async task).
 
+**Stack versions (verified from the crate graph):** `esp-hal` 1.1.1 + `esp-rtos`
+0.3 (has an `esp32c61` feature; provides the scheduler **and** the embassy
+executor/time integration, replacing `esp-hal-embassy`) + `embassy-executor`
+0.10 + `esp-radio` 0.18 (`esp-wifi-sys-esp32c61`) + `embassy-net` (WiFi) +
+`trouble-host` 0.6 (BLE HID). NB: `esp-hal-embassy` 0.9 is **not** usable here —
+it has no `esp32c61` feature and pins `embassy-executor` 0.7, which conflicts
+with esp-rtos/esp-radio (0.10). The WS2812 bit-bang moves inside a
+`critical_section` (interrupts can no longer be masked globally).
+
 **D4 — String-carrying HAL ops for radio.** `wifi.connect(ssid, pw)` /
 `bluetooth.sendText(s)` need string arguments, which the current number-only
 `HALCALL` can't carry. The radio track adds a small string-passing HAL path

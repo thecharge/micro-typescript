@@ -32,6 +32,19 @@ mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, f
 mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["tagged"] }
 mtsc-resident = { path = "../../../../crates/mtsc-resident" }
 
+# --- radio profile (WiFi + BLE), behind the `radio` feature ---
+# esp-rtos is the scheduler + embassy integration esp-radio needs (it supports
+# esp32c61; esp-hal-embassy does not). embassy-executor 0.10 matches both.
+esp-rtos = { version = "0.3", optional = true, features = ["esp32c61", "embassy", "esp-radio", "esp-alloc"] }
+# esp-radio's chip feature forwards to esp-phy / esp-wifi-sys-esp32c61 / esp-rtos.
+esp-radio = { version = "0.18", optional = true, features = ["esp32c61", "wifi", "ble", "unstable"] }
+embassy-executor = { version = "0.10", optional = true }
+embassy-time = { version = "0.4", optional = true }
+
+[features]
+# Build the Embassy-async radio firmware: `cargo build --release --features radio`.
+radio = ["dep:esp-rtos", "dep:esp-radio", "dep:embassy-executor", "dep:embassy-time"]
+
 [profile.release]
 opt-level = "s"
 lto = "fat"

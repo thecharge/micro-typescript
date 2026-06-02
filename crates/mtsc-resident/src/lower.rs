@@ -461,6 +461,21 @@ impl<'a, 'b> Lower<'a, 'b> {
                 self.emit(Instr::abc(Op::HalCall, dst, op, acc as u16));
                 return Ok(());
             }
+            // String-argument HAL built-ins: the single argument is a string,
+            // emitted as the HALCALL argument directly (a heap handle) — the VM
+            // resolves it and routes to `Host::hal_call_str`.
+            if let Some(op) = hal_str_builtin(name) {
+                if args.len() != 1 {
+                    return Err(CompileError::new_owned(
+                        alloc::format!("{name} takes 1 string argument"),
+                        Pos::default(),
+                    ));
+                }
+                let t = self.alloc_temp()?;
+                self.expr_into(&args[0], t)?;
+                self.emit(Instr::abc(Op::HalCall, dst, op, t as u16));
+                return Ok(());
+            }
         }
         self.lower_user_call(callee, args, dst)
     }
@@ -659,6 +674,18 @@ fn is_reserved(name: &str) -> bool {
 
 /// The HAL built-in functions and how their arguments encode into the single
 /// `HALCALL` argument: `sum(arg[index] * multiplier)`.
+/// HAL built-ins whose single argument is a **string** (lowered as a string
+/// handle, dispatched via `Host::hal_call_str`).
+fn hal_str_builtin(name: &str) -> Option<u16> {
+    Some(match name {
+        "wifiSsid" => halop::WIFI_SSID,
+        "wifiPassword" => halop::WIFI_PASSWORD,
+        "bleKeyboard" => halop::BLE_HID_START,
+        "bleSendText" => halop::BLE_SEND_TEXT,
+        _ => return None,
+    })
+}
+
 fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
     Some(match name {
         "pinMode" => (halop::PIN_MODE, &[(0, 8.0), (1, 1.0)]),
@@ -676,6 +703,11 @@ fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
         "neopixel" => (halop::WS2812, &[(0, 65536.0), (1, 256.0), (2, 1.0)]),
         "temperatureC" => (halop::TEMP_READ, &[]),
         "serialReadByte" => (halop::SERIAL_READ, &[]),
+        // Radio (numeric/no-arg ops; the string ops are in `hal_str_builtin`).
+        "wifiConnect" => (halop::WIFI_CONNECT, &[]),
+        "wifiStatus" => (halop::WIFI_STATUS, &[]),
+        "wifiIp" => (halop::WIFI_IP, &[]),
+        "bleSendKey" => (halop::BLE_SEND_KEY, &[(0, 1.0)]),
         // Configurable bus pins, packed into the single HALCALL argument (design D7).
         "i2cConfig" => (
             halop::I2C_CONFIG,

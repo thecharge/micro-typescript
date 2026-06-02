@@ -7,7 +7,7 @@ exclude = ["ports/raspberrypi/boards/pico", "ports/esp32/boards/esp32c6-devkitc"
 
 [workspace.package]
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 rust-version = "1.85"
 
 [workspace.lints.clippy]

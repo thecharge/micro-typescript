@@ -148,6 +148,13 @@ impl Host<Tagged> for EspHal {
                 ws2812_set(arg.as_number() as u32);
                 Tagged::undefined()
             }
+            // Radio is not in this (non-`radio`) firmware profile. Report a named
+            // reason on the actions; queries return a "disconnected"/0 sentinel.
+            halop::WIFI_CONNECT | halop::BLE_SEND_KEY => {
+                self.out.push_str("radio: not available — build the firmware with --features radio\r\n");
+                Tagged::undefined()
+            }
+            halop::WIFI_STATUS | halop::WIFI_IP => Tagged::from_number(0.0),
             halop::NOW => Tagged::from_number(now_ms() as f64),
             halop::DELAY => {
                 let ms = arg.as_number() as u32;
@@ -161,6 +168,18 @@ impl Host<Tagged> for EspHal {
     fn console_str(&mut self, s: &str) {
         self.out.push_str(s);
         self.out.push_str("\r\n");
+    }
+    fn hal_call_str(&mut self, op: u16, arg: &str) -> Tagged {
+        // String radio ops: not in this profile. `bleKeyboard` is the action
+        // that reports the named reason; the setters quietly no-op.
+        match op {
+            halop::BLE_HID_START => {
+                let _ = arg;
+                self.out.push_str("radio: not available — build the firmware with --features radio\r\n");
+            }
+            _ => { /* wifiSsid/wifiPassword/bleSendText: no-op without radio */ }
+        }
+        Tagged::undefined()
     }
 }
 
@@ -207,12 +226,29 @@ fn main() -> ! {
     let led = Output::new(peripherals.GPIO8, Level::Low, OutputConfig::default());
     core::mem::forget(led);
 
-    // Pure polling firmware — no interrupts. esp-hal init leaves machine
-    // interrupts enabled and routes them into its async machinery; an unhandled
-    // IRQ then faults. Mask machine interrupts (clear mstatus.MIE).
-    // SAFETY: single-threaded, interrupt-free firmware.
+    // Default (non-radio) firmware: pure polling, no interrupts. esp-hal init
+    // leaves machine interrupts enabled and routes them into async machinery
+    // that faults with no handler, so mask them. The `radio` profile NEEDS
+    // interrupts + the esp-rtos scheduler, so it does not mask.
+    // SAFETY: single-threaded, interrupt-free in the default build.
+    #[cfg(not(feature = "radio"))]
     unsafe {
         core::arch::asm!("csrci mstatus, 0b1000");
+    }
+
+    // Radio profile: start the esp-rtos scheduler (TIMG0 + FROM_CPU0 software
+    // interrupt) and bring up esp-radio — proves the C61 WiFi/BLE stack links;
+    // the async WiFi/BLE tasks build on this next.
+    #[cfg(feature = "radio")]
+    {
+        use esp_hal::interrupt::software::SoftwareInterruptControl;
+        use esp_hal::timer::timg::TimerGroup;
+        let timg0 = TimerGroup::new(peripherals.TIMG0);
+        let sw = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
+        esp_rtos::start(timg0.timer0, sw.software_interrupt0);
+        let (controller, interfaces) =
+            esp_radio::wifi::new(peripherals.WIFI, Default::default()).unwrap();
+        core::mem::forget((controller, interfaces));
     }
 
     ws2812_set(0); // start dark

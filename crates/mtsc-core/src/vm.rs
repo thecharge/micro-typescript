@@ -69,6 +69,13 @@ pub trait Host<V: ValueRepr> {
     fn console_str(&mut self, s: &str) {
         let _ = s;
     }
+    /// Dispatch a HAL operation whose argument is a **string** (e.g.
+    /// `wifiSsid("x")`). The VM resolves the text from its heap and passes it
+    /// here; the default treats it as a no-op returning `undefined`.
+    fn hal_call_str(&mut self, op: u16, arg: &str) -> V {
+        let _ = (op, arg);
+        V::undefined()
+    }
 }
 
 /// A host that does nothing (for pure-compute scripts/tests).
@@ -483,11 +490,18 @@ impl<V: ValueRepr, H: Host<V>> Vm<V, H> {
             Op::HalCall => {
                 let op_id = instr.b();
                 let arg = self.reg(base + instr.c() as usize);
-                // console.log of a string prints its text (the host has no heap).
-                if op_id == crate::halop::CONSOLE_LOG && self.is_str(arg) {
+                // A string argument is resolved from the heap and routed to the
+                // host as text: `console.log` prints it; any other op goes to
+                // `hal_call_str` (e.g. `wifiSsid`, `bleSendText`).
+                if self.is_str(arg) {
                     let s = self.to_str_lossy(arg);
-                    self.host.console_str(&s);
-                    self.set_reg(base + a, V::undefined());
+                    if op_id == crate::halop::CONSOLE_LOG {
+                        self.host.console_str(&s);
+                        self.set_reg(base + a, V::undefined());
+                    } else {
+                        let r = self.host.hal_call_str(op_id, &s);
+                        self.set_reg(base + a, r);
+                    }
                 } else {
                     let r = self.host.hal_call(op_id, arg);
                     self.set_reg(base + a, r);

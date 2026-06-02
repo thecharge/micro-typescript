@@ -70,6 +70,8 @@ impl ConsoleVal {
 pub struct MockHal {
     /// Every `HALCALL (op, arg-as-number)` in order — assertable by tests.
     pub calls: Vec<(u16, f64)>,
+    /// Every string-argument `HALCALL (op, text)` in order (e.g. `wifiSsid`).
+    pub str_calls: Vec<(u16, alloc::string::String)>,
     /// Console output in order.
     pub console: Vec<ConsoleVal>,
     /// Per-pin output level history (pin, level).
@@ -248,6 +250,11 @@ impl<V: ValueRepr> Host<V> for MockHal {
 
     fn console_str(&mut self, s: &str) {
         self.console.push(ConsoleVal::Str(alloc::string::String::from(s)));
+    }
+
+    fn hal_call_str(&mut self, op: u16, arg: &str) -> V {
+        self.str_calls.push((op, alloc::string::String::from(arg)));
+        V::undefined()
     }
 }
 

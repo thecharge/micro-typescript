@@ -17,6 +17,8 @@ pub struct EmuResult {
     pub console: Vec<String>,
     /// The raw HAL call trace `(op, arg-as-number)`.
     pub hal_calls: Vec<(u16, f64)>,
+    /// String-argument HAL calls `(op, text)` (e.g. `wifiSsid`, `bleSendText`).
+    pub str_calls: Vec<(u16, String)>,
     /// GPIO writes `(pin, level)`.
     pub gpio_writes: Vec<(u16, bool)>,
     /// PWM duty writes `(pin, duty)`.
@@ -169,6 +171,7 @@ pub fn run_source_traced(src: &str, cap: usize) -> Result<(EmuResult, Vec<TraceE
         result,
         console: hal.console.iter().map(format_console).collect(),
         hal_calls: hal.calls.clone(),
+        str_calls: hal.str_calls.clone(),
         gpio_writes: hal.gpio_writes.clone(),
         pwm_writes: hal.pwm_writes.clone(),
         pin_modes: hal.pin_modes.clone(),
@@ -306,6 +309,7 @@ fn run_module_v<V: ValueRepr>(
         result,
         console,
         hal_calls: hal.calls.clone(),
+        str_calls: hal.str_calls.clone(),
         gpio_writes: hal.gpio_writes.clone(),
         pwm_writes: hal.pwm_writes.clone(),
         pin_modes: hal.pin_modes.clone(),

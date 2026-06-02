@@ -26,6 +26,34 @@ fn analog_write_pwm() {
 }
 
 #[test]
+fn string_hal_builtins_pass_text() {
+    // String-argument builtins carry the text to the host via hal_call_str.
+    let r = run_source(
+        "wifiSsid(\"my-net\"); wifiPassword(\"secret\"); bleKeyboard(\"kbd\"); bleSendText(\"hi\"); return 0;",
+    )
+    .unwrap();
+    // ops: WIFI_SSID=18, WIFI_PASSWORD=19, BLE_HID_START=23, BLE_SEND_TEXT=25
+    assert_eq!(
+        r.str_calls,
+        vec![
+            (18, "my-net".to_string()),
+            (19, "secret".to_string()),
+            (23, "kbd".to_string()),
+            (25, "hi".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn numeric_radio_builtins_lower() {
+    // wifiConnect/wifiStatus/wifiIp and bleSendKey lower to numeric HALCALLs.
+    let r = run_source("wifiConnect(); bleSendKey(4); return wifiStatus();").unwrap();
+    assert!(r.hal_calls.contains(&(20, 0.0)), "wifiConnect: {:?}", r.hal_calls); // WIFI_CONNECT
+    assert!(r.hal_calls.contains(&(24, 4.0)), "bleSendKey: {:?}", r.hal_calls); // BLE_SEND_KEY
+    assert!(r.hal_calls.iter().any(|&(op, _)| op == 21)); // WIFI_STATUS
+}
+
+#[test]
 fn neopixel_lowers_to_ws2812() {
     // neopixel(r,g,b) lowers to HALCALL WS2812 (op 17) with arg = 0xRRGGBB.
     let r = run_source("neopixel(255, 128, 64); return 0;").unwrap();
