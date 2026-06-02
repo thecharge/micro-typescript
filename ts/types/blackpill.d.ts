@@ -6,61 +6,67 @@
 // Pins encode as `port * 16 + pin` (PA0=0…PA15=15, PB0=16…, PC0=32…, PC13=45).
 
 /** Set a pin's mode. mode: 0 = input, 1 = output, 2 = input with pull-up. */
-declare function pinMode(pin: number, mode: number): void;
+// Module form: `export {}` makes this a module; `declare global` keeps
+// the API as ambient globals (call `neopixel(...)` etc. without importing).
+export {};
+
+declare global {
+    function pinMode(pin: number, mode: number): void;
 /** Set a digital output pin. level: 0 = low, 1 = high. */
-declare function digitalWrite(pin: number, level: number): void;
+    function digitalWrite(pin: number, level: number): void;
 /** Read a digital input pin. Returns 0 or 1. */
-declare function digitalRead(pin: number): number;
+    function digitalRead(pin: number): number;
 /** PWM duty on a timer pin (PA0/TIM2_CH1); the LED (PC13) is on/off. 0..65535. */
-declare function analogWrite(pin: number, duty: number): void;
+    function analogWrite(pin: number, duty: number): void;
 /** Read an analog input (ADC1). Returns 0 .. 4095. */
-declare function analogRead(pin: number): number;
+    function analogRead(pin: number): number;
 /** Wait for the given number of milliseconds. */
-declare function delay(ms: number): void;
+    function delay(ms: number): void;
 /** Write one byte to an I2C device (I2C1: PB6=SCL, PB7=SDA). */
-declare function i2cWriteByte(bus: number, addr: number, byte: number): void;
+    function i2cWriteByte(bus: number, addr: number, byte: number): void;
 /** Read one byte from an I2C device (I2C1). */
-declare function i2cReadByte(bus: number, addr: number): number;
+    function i2cReadByte(bus: number, addr: number): number;
 /** Send one byte over SPI (SPI1: PA5=SCK, PA6=MISO, PA7=MOSI), return received. */
-declare function spiTransfer(bus: number, byte: number): number;
+    function spiTransfer(bus: number, byte: number): number;
 /** Write one byte to a UART (USART1: PA9=TX, PA10=RX, 115200). */
-declare function uartWriteByte(port: number, byte: number): void;
+    function uartWriteByte(port: number, byte: number): void;
 /** Read the STM32's internal temperature sensor, in degrees Celsius. */
-declare function temperatureC(): number;
+    function temperatureC(): number;
 /** Read one byte the host sent over USB serial, or -1 if none is waiting. */
-declare function serialReadByte(): number;
+    function serialReadByte(): number;
 
 /** Print to the USB serial console. */
-declare const console: { log(...args: unknown[]): void };
+    const console: { log(...args: unknown[]): void };
 
 // --- STM32F411 "Black Pill" pin names ---
 /** On-board LED — PC13 (active-low: write 0 to light it). Encoded 45. */
-declare const LED: number;
+    const LED: number;
 /** PA0 — ADC1_IN0 and TIM2_CH1 (PWM). Encoded 0. Also `A0`. */
-declare const PA0: number;
-declare const A0: number;
+    const PA0: number;
+    const A0: number;
 /** PA1 — ADC1_IN1 / TIM2_CH2. Encoded 1. */
-declare const PA1: number;
-declare const A1: number;
+    const PA1: number;
+    const A1: number;
 /** PA2 — ADC1_IN2 / USART2_TX. Encoded 2. */
-declare const PA2: number;
-declare const A2: number;
+    const PA2: number;
+    const A2: number;
 /** PA5 — SPI1_SCK. Encoded 5. */
-declare const PA5: number;
+    const PA5: number;
 /** PA6 — SPI1_MISO. Encoded 6. */
-declare const PA6: number;
+    const PA6: number;
 /** PA7 — SPI1_MOSI. Encoded 7. */
-declare const PA7: number;
+    const PA7: number;
 /** PA9 — USART1_TX. Encoded 9. */
-declare const PA9: number;
+    const PA9: number;
 /** PA10 — USART1_RX. Encoded 10. */
-declare const PA10: number;
+    const PA10: number;
 /** PB6 — I2C1_SCL. Encoded 22. */
-declare const PB6: number;
+    const PB6: number;
 /** PB7 — I2C1_SDA. Encoded 23. */
-declare const PB7: number;
+    const PB7: number;
 /** On-board LED, by its name. PC13, encoded 45. */
-declare const PC13: number;
+    const PC13: number;
 
 // Every P<A..H><0..15> name is available (encoded `port*16 + pin`); only the
 // commonly-used ones are documented above.
+}
