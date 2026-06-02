@@ -20,17 +20,25 @@ is wired to the board's **USB-to-UART (CP210x) port**. Plug the host cable into
 that port (it enumerates as `/dev/ttyUSB0`). Output is via `esp-println`'s UART
 backend; input (the loader) reads the UART0 RX FIFO directly.
 
-## Build / flash / run
+## Build / flash / run (Podman — the canonical path)
+
+The RISC-V Rust toolchain + `espflash` are containerized (`ports/esp32/Containerfile`)
+so builds are reproducible and need no host-installed tools. The make targets run
+inside the container over the bind-mounted repo; flash/monitor pass the serial
+device through (`--device` + `--group-add keep-groups`).
 
 ```bash
-make esp32c6-firmware                 # build the release ELF (riscv32imac)
-make esp32c6-flash                    # flash over the CP210x UART port
-make esp32c6-run                      # flash + open the serial monitor
-make esp32c6-monitor                  # just open the console (Ctrl-R reset, Ctrl-C exit)
+make esp32c6-image                    # build the Podman image once (Rust + espflash)
+make esp32c6-build                    # build the firmware in the container
+make esp32c6-flash                    # flash over the CP210x UART from the container
+make esp32c6-monitor                  # open the console (Ctrl-R reset, Ctrl-C exit)
+make esp32c6-push SRC=examples/main.ts  # upload a TS file over the UART and run it
 ```
 
-Override the port with `C6_PORT=/dev/ttyUSB1`. Flashing uses `espflash` over the
-CP210x (reliable DTR/RTS auto-reset — no probe, no buttons).
+Override the device with `C6_PORT=/dev/ttyUSB1`. Flashing uses `espflash` over
+the CP210x (reliable DTR/RTS auto-reset — no probe, no buttons). For quick local
+iteration without a container, `make esp32c6-firmware-host` / `esp32c6-flash-host`
+use host `cargo`/`espflash`.
 
 ## Edit-and-run (no drive — upload over the UART)
 

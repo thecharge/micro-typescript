@@ -41,6 +41,33 @@ declare function uartConfig(port: number, tx: number, rx: number, baud: number):
 /** Print to the USB serial console. */
 declare const console: { log(...args: unknown[]): void };
 
+// --- Radio (availability depends on the target; see the port docs) ---
+/**
+ * WiFi station API. Functional only on a build whose silicon + firmware provide
+ * WiFi (e.g. the ESP-IDF radio profile); on other targets the calls surface a
+ * named "WiFi not available on this target" reason.
+ */
+declare const wifi: {
+    /** Join a network. */
+    connect(ssid: string, password: string): void;
+    /** Connection state: 0 = disconnected, 1 = connecting, 2 = connected. */
+    status(): number;
+    /** The assigned IPv4 address as a string, or "" if not connected. */
+    ip(): string;
+};
+/**
+ * Bluetooth LE API, including a HID keyboard. Functional only on a BLE-capable
+ * build; otherwise the calls surface a named unavailability reason.
+ */
+declare const bluetooth: {
+    /** Advertise as a BLE HID keyboard with the given device name. */
+    startHid(name: string): void;
+    /** Send one HID usage code. */
+    sendKey(code: number): void;
+    /** Type a string as HID keystrokes. */
+    sendText(text: string): void;
+};
+
 // --- Raspberry Pi Pico (RP2040) pin names ---
 /** Onboard LED (GP25). */
 declare const LED: number;
