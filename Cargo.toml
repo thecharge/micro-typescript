@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "tools/xtask"]
 # The device firmware targets thumbv6m and is its own workspace (own target dir
 # and toolchain target); it must not be built for the host on `--workspace`.
-exclude = ["ports/raspberrypi/boards/pico"]
+exclude = ["ports/raspberrypi/boards/pico", "ports/esp32/boards/esp32c6-devkitc"]
 
 [workspace.package]
 edition = "2021"

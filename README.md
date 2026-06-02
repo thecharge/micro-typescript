@@ -1,5 +1,7 @@
 # MTSC-1 — write TypeScript, run it on a tiny chip
 
+> This project is created by Radoslav Sandov and uses agentic development in cases and places in order to deliver the tasks
+
 MTSC-1 lets you write **TypeScript** and run it on a small microcontroller.
 Two boards work today: the **Raspberry Pi Pico (RP2040)** and the
 **STM32F411 "Black Pill"**. You do not need any special tools. You plug the

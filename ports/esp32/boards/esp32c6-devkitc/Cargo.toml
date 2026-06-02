@@ -1,0 +1,46 @@
+[package]
+name = "mtsc-board-esp32c6"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "ESP32-C6 DevKitC firmware: runs the mtsc-core interpreter on-chip (RISC-V RV32IMAC, tagged repr, USB Serial/JTAG CDC)"
+
+[[bin]]
+name = "mtsc-board-esp32c6"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+# The connected DevKitC silicon is an ESP32-C61 (espflash detects `esp32c61`),
+# so every chip feature targets c61. esp-bootloader-esp-idf 0.2 has no c61
+# feature, so we enable its `esp-rom-sys` dependency directly for c61.
+esp-hal = { version = "1.1", features = ["esp32c61", "unstable"] }
+esp-alloc = "0.10"
+esp-backtrace = { version = "0.19", features = ["esp32c61", "panic-handler", "println"] }
+esp-println = { version = "0.17", default-features = false, features = ["esp32c61", "uart"] }
+esp-bootloader-esp-idf = { version = "0.5", features = ["esp32c61"] }
+# esp-hal 1.1.1 has no USB Serial/JTAG driver for the C61 yet, so we drive the
+# peripheral through the PAC register block directly (it is already clocked by
+# the ROM, which uses it for the flashing console).
+esp32c61 = "0.3"
+critical-section = "1"
+
+# The portable engine + on-chip TypeScript compiler (no_std, tagged repr — the
+# C6 has no FPU, like the Pico Class-A profile).
+mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, features = ["tagged"] }
+mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["tagged"] }
+mtsc-resident = { path = "../../../../crates/mtsc-resident" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = false
+
+[profile.dev]
+opt-level = "s"
+
+# Standalone package (its own target dir + RISC-V target), not part of the
+# host workspace — same pattern as the Pico/Black Pill firmware crates.
+[workspace]
