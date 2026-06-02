@@ -12,6 +12,9 @@
 
 #![no_std]
 #![no_main]
+// The `radio` profile uses a separate async entry (src/radio.rs); the polling
+// firmware's helpers below are then unused.
+#![cfg_attr(feature = "radio", allow(dead_code, unused_imports, unused_variables))]
 
 extern crate alloc;
 
@@ -31,6 +34,10 @@ use mtsc_core::{halop, Vm};
 use mtsc_value::{Tag, Tagged, ValueRepr};
 
 esp_bootloader_esp_idf::esp_app_desc!();
+
+// The radio profile (WiFi SoftAP + webpage) is a separate Embassy-async entry.
+#[cfg(feature = "radio")]
+mod radio;
 
 /// CPU cycles per microsecond at the configured clock (see `CPU_CLOCK`).
 const CPU_MHZ: u32 = 160;
@@ -211,6 +218,7 @@ fn trap_msg(t: mtsc_core::Trap) -> String {
     m
 }
 
+#[cfg(not(feature = "radio"))]
 #[main]
 fn main() -> ! {
     // Force-retain the ESP-IDF app descriptor (the `esp_app_desc!` macro emits it
@@ -234,21 +242,6 @@ fn main() -> ! {
     #[cfg(not(feature = "radio"))]
     unsafe {
         core::arch::asm!("csrci mstatus, 0b1000");
-    }
-
-    // Radio profile: start the esp-rtos scheduler (TIMG0 + FROM_CPU0 software
-    // interrupt) and bring up esp-radio — proves the C61 WiFi/BLE stack links;
-    // the async WiFi/BLE tasks build on this next.
-    #[cfg(feature = "radio")]
-    {
-        use esp_hal::interrupt::software::SoftwareInterruptControl;
-        use esp_hal::timer::timg::TimerGroup;
-        let timg0 = TimerGroup::new(peripherals.TIMG0);
-        let sw = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
-        esp_rtos::start(timg0.timer0, sw.software_interrupt0);
-        let (controller, interfaces) =
-            esp_radio::wifi::new(peripherals.WIFI, Default::default()).unwrap();
-        core::mem::forget((controller, interfaces));
     }
 
     ws2812_set(0); // start dark

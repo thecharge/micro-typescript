@@ -682,6 +682,7 @@ fn hal_str_builtin(name: &str) -> Option<u16> {
         "wifiPassword" => halop::WIFI_PASSWORD,
         "bleKeyboard" => halop::BLE_HID_START,
         "bleSendText" => halop::BLE_SEND_TEXT,
+        "httpServe" => halop::HTTP_SERVE,
         _ => return None,
     })
 }
@@ -708,6 +709,7 @@ fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
         "wifiStatus" => (halop::WIFI_STATUS, &[]),
         "wifiIp" => (halop::WIFI_IP, &[]),
         "bleSendKey" => (halop::BLE_SEND_KEY, &[(0, 1.0)]),
+        "httpParam" => (halop::HTTP_PARAM, &[]),
         // Configurable bus pins, packed into the single HALCALL argument (design D7).
         "i2cConfig" => (
             halop::I2C_CONFIG,

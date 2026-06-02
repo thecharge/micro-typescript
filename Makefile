@@ -231,6 +231,16 @@ esp32c6-firmware-host: ## Build the firmware with host cargo (no Podman)
 esp32c6-flash-host: esp32c6-firmware-host ## Flash with host espflash (no Podman)
 	espflash flash --port $(C6_PORT) $(C6_ELF)
 
+# --- radio profile: WiFi SoftAP + hosted webpage (--features radio) ---
+.PHONY: esp32c6-radio
+esp32c6-radio: ## Build + flash the WiFi SoftAP firmware (open AP `MTSC-C61`, page at http://192.168.2.1/)
+	$(C6_RUN_DEV) "cd $(C6_DIR) && cargo build --release --features radio && espflash flash --port $(C6_PORT) $(C6_ELF)"
+
+.PHONY: esp32c6-radio-host
+esp32c6-radio-host: ## Build + flash the radio firmware with host tools (no Podman)
+	cd $(C6_DIR) && cargo build --release --features radio
+	espflash flash --port $(C6_PORT) $(C6_ELF)
+
 # ---- aggregate -----------------------------------------------------------
 
 .PHONY: ci

@@ -63,6 +63,12 @@ declare function bleSendKey(code: number): void;
 /** Type a string as HID keystrokes. */
 declare function bleSendText(text: string): void;
 
+// --- HTTP server (radio profile): the page is defined in TypeScript ---
+/** Register the HTML the board serves over WiFi (call each loop to update it). */
+declare function httpServe(html: string): void;
+/** The `?rgb=` value (0xRRGGBB) from the last request, or -1 if none. */
+declare function httpParam(): number;
+
 // --- Raspberry Pi Pico (RP2040) pin names ---
 /** Onboard LED (GP25). */
 declare const LED: number;

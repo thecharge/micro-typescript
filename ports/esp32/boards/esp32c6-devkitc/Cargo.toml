@@ -32,18 +32,31 @@ mtsc-core = { path = "../../../../crates/mtsc-core", default-features = false, f
 mtsc-value = { path = "../../../../crates/mtsc-value", default-features = false, features = ["tagged"] }
 mtsc-resident = { path = "../../../../crates/mtsc-resident" }
 
-# --- radio profile (WiFi + BLE), behind the `radio` feature ---
+# --- radio profile (WiFi SoftAP + webpage), behind the `radio` feature ---
 # esp-rtos is the scheduler + embassy integration esp-radio needs (it supports
-# esp32c61; esp-hal-embassy does not). embassy-executor 0.10 matches both.
+# esp32c61; esp-hal-embassy does not). Versions match the esp-hal repo's
+# examples/wifi/embassy_access_point.
 esp-rtos = { version = "0.3", optional = true, features = ["esp32c61", "embassy", "esp-radio", "esp-alloc"] }
 # esp-radio's chip feature forwards to esp-phy / esp-wifi-sys-esp32c61 / esp-rtos.
-esp-radio = { version = "0.18", optional = true, features = ["esp32c61", "wifi", "ble", "unstable"] }
+esp-radio = { version = "0.18", optional = true, features = ["esp32c61", "wifi", "unstable"] }
 embassy-executor = { version = "0.10", optional = true }
-embassy-time = { version = "0.4", optional = true }
+embassy-time = { version = "0.5", optional = true }
+embassy-net = { version = "0.8", optional = true, features = ["dhcpv4", "medium-ethernet", "tcp", "udp"] }
+embedded-io-async = { version = "0.7", optional = true }
+edge-dhcp = { version = "0.7", optional = true }
+edge-nal = { version = "0.6", optional = true }
+edge-nal-embassy = { version = "0.8", optional = true }
+static_cell = { version = "2.1", optional = true }
+log = { version = "0.4", optional = true }
 
 [features]
-# Build the Embassy-async radio firmware: `cargo build --release --features radio`.
-radio = ["dep:esp-rtos", "dep:esp-radio", "dep:embassy-executor", "dep:embassy-time"]
+# Build the Embassy-async radio firmware (WiFi SoftAP + webpage):
+# `cargo build --release --features radio`.
+radio = [
+    "dep:esp-rtos", "dep:esp-radio", "dep:embassy-executor", "dep:embassy-time",
+    "dep:embassy-net", "dep:embedded-io-async", "dep:edge-dhcp", "dep:edge-nal",
+    "dep:edge-nal-embassy", "dep:static_cell", "dep:log",
+]
 
 [profile.release]
 opt-level = "s"

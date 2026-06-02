@@ -62,3 +62,9 @@ pub const BLE_HID_START: u16 = 23;
 pub const BLE_SEND_KEY: u16 = 24;
 /// `bleSendText(text)` — type a string as HID keystrokes (string arg).
 pub const BLE_SEND_TEXT: u16 = 25;
+/// `httpServe(html)` — register the HTML body the board serves over WiFi (the
+/// page is defined in TypeScript; string arg).
+pub const HTTP_SERVE: u16 = 26;
+/// `httpParam()` — the `?rgb=` value from the last HTTP request as a number
+/// (0xRRGGBB), or -1 if none since the last call.
+pub const HTTP_PARAM: u16 = 27;

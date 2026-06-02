@@ -70,12 +70,39 @@ while (true) {
 }
 ```
 
+## WiFi (radio profile) — a webpage served *by TypeScript*
+
+A second firmware profile (`--features radio`) brings up WiFi on the no_std
+esp-radio/Embassy stack (esp-radio 0.18 + esp-rtos + esp-phy + the C61 WiFi
+blob). It starts an **open SoftAP `MTSC-C61`** with a DHCP server, and — the
+point — **the webpage is a TypeScript program running on the MTSC VM**, not
+hardcoded Rust. The firmware is only plumbing; it runs the engine and exposes:
+
+- `httpServe(html)` — the TS program sets the page HTML (called each update),
+- `httpParam()` — the request's `?rgb=RRGGBB` value (0xRRGGBB) or -1,
+- `neopixel(r, g, b)` — drive the on-board WS2812.
+
+The baked TS program reads the query, drives the LED, and rebuilds the page —
+all in TypeScript (see `src/radio.rs` `PROGRAM`).
+
+```bash
+make esp32c6-radio            # build (--features radio) + flash, in the container
+# then on your phone/laptop: join WiFi "MTSC-C61" and open http://192.168.2.1/
+# click a colour link (or type a hex) -> the on-board LED changes
+```
+
+Proof it's TypeScript: the UART prints the program's own `console.log`,
+`[TypeScript] built page; LED rgb …`. (Also verified: no panic/trap, and a host
+WiFi scan sees `MTSC-C61`.) The default (non-radio) firmware — UART console,
+on-chip TS, WS2812 — is unchanged; the radio profile is a separate async entry.
+BLE-HID keyboard (via `trouble-host`) is the next radio piece.
+
 ## Status / not yet done
 
 - **USB HID:** not possible over USB on this chip — there is no USB-OTG, only
   USB Serial/JTAG (CircuitPython sets `CIRCUITPY_USB_HID = 0` for this port for
-  the same reason). The only HID route is **BLE HID** (the C6/C61 has BT5 LE),
-  which needs a Bluetooth stack — a separate, large piece of work.
+  the same reason). The HID route is **BLE HID** (the C6/C61 has BT5 LE) on the
+  esp-radio/`trouble-host` stack — the next radio task.
 - **Flash persistence:** an uploaded program currently lives in RAM, so a reset
   reverts to the baked default. Persisting it to a flash partition (so edits
   survive a power-cycle, as on the Pico/Black Pill) is a follow-up.
