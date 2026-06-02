@@ -1,19 +1,34 @@
 ## ADDED Requirements
 
-### Requirement: ESP32-C6 firmware runs on-chip TypeScript over CDC
+### Requirement: ESP32-C6/C61 firmware runs on-chip TypeScript over UART
 The `esp32c6-devkitc` firmware SHALL build for `riscv32imac-unknown-none-elf`,
-enumerate over the C6's native USB Serial/JTAG as a CDC console, compile a
-TypeScript program on-chip with `mtsc-resident`, run it on the `mtsc-core`
-interpreter using the **tagged** value representation (the C6 has no FPU), and
-stream `console.log` output and the program result over the CDC.
+do console + program I/O over **UART0** (GPIO16 TX / GPIO17 RX — the board's
+USB-to-UART/CP210x port; the chip's native USB Serial/JTAG has no esp-hal driver
+for this silicon), compile a TypeScript program on-chip with `mtsc-resident`,
+run it on the `mtsc-core` interpreter using the **tagged** value representation
+(no FPU), and stream `console.log` output and the program result over the UART.
 
 #### Scenario: Boots and runs the baked program
-- **WHEN** the board is powered and a host opens its USB Serial/JTAG CDC port
+- **WHEN** the board is powered and a host opens the UART (CP210x) serial port
 - **THEN** the firmware compiles the on-chip TypeScript, runs it, and the console output and result appear on the serial port
 
 #### Scenario: Numeric equivalence on RISC-V
-- **WHEN** a numeric program (e.g. `0.1 + 0.2`) runs on the ESP32-C6
+- **WHEN** a numeric program (e.g. `0.1 + 0.2`) runs on the ESP32-C6/C61
 - **THEN** the result is identical to the Pico/Black Pill/emulator (`0.30000000000000004`), validating the portable core on a new ISA
+
+### Requirement: TypeScript controls the on-board WS2812 RGB LED
+The dialect SHALL provide a built-in `neopixel(r, g, b)` (each 0..255) that
+lowers to a single `HALCALL` (op `WS2812`) encoding the colour as `0xRRGGBB`.
+The firmware SHALL drive the board's on-board WS2812 (GPIO8) to that colour, so
+the LED's colour/pattern is defined in TypeScript.
+
+#### Scenario: TypeScript sets the LED colour
+- **WHEN** a TypeScript program calls `neopixel(60, 0, 60)`
+- **THEN** the firmware drives the WS2812 on GPIO8 to that colour (magenta)
+
+#### Scenario: neopixel lowers to one HAL call
+- **WHEN** source calls `neopixel(255, 128, 64)`
+- **THEN** the compiler emits one `HALCALL WS2812` with the argument `255*65536 + 128*256 + 64`
 
 ### Requirement: Serial loader for editing the program
 Because the C6 has no USB mass-storage, the firmware SHALL accept replacement

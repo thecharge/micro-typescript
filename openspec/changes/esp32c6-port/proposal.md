@@ -5,9 +5,11 @@ MTSC-1 runs on two Cortex-M boards (Pico, Black Pill) but has no RISC-V port. An
 ## What Changes
 
 - New port `ports/esp32/` with board `esp32c6-devkitc`: a `riscv32imac-unknown-none-elf` firmware built on `esp-hal`.
-- The firmware enumerates as a **USB Serial/JTAG CDC** console (the C6 has no USB-OTG/MSC, so there is no mass-storage drive — unlike the Pico/Black Pill). It compiles a TypeScript program **on-chip** with `mtsc-resident`, runs it on the `mtsc-core` interpreter with the **tagged** value representation (no FPU), and streams `console.log`/result over the CDC.
-- A minimal **serial loader**: the host sends TS source over the CDC (terminated by a sentinel); the firmware recompiles and re-runs it, so the program is editable without reflashing (the C6's stand-in for the MSC edit-and-run workflow).
-- Flash/run via `espflash` over the same USB Serial/JTAG (no external probe).
+- Console + program I/O run over **UART0** (GPIO16/17 → the board's USB-to-UART/CP210x port). The chip's native USB Serial/JTAG has no `esp-hal` driver for this silicon, and there is no USB-OTG/MSC, so no mass-storage drive (unlike the Pico/Black Pill). The firmware compiles a TypeScript program **on-chip** with `mtsc-resident`, runs it on the `mtsc-core` interpreter with the **tagged** value representation (no FPU), and streams `console.log`/result over the UART.
+- A minimal **serial loader**: the host sends TS source over the UART (terminated by Ctrl-D 0x04); the firmware recompiles and re-runs it, so the program is editable without reflashing.
+- TypeScript drives the on-board **WS2812 RGB LED** (GPIO8) via a new `neopixel(r, g, b)` built-in (HAL op `WS2812`).
+- Flash/run via `espflash` over the CP210x UART port (no external probe).
+- **Out of scope (hardware/effort):** USB HID (the chip has no USB-OTG — BLE HID would be the only route); flash persistence of an uploaded program (RAM-only for now).
 
 ## Capabilities
 

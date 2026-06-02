@@ -39,3 +39,6 @@ pub const I2C_CONFIG: u16 = 14;
 pub const SPI_CONFIG: u16 = 15;
 /// `uartConfig(port, tx, rx, baud)` — `port*2^40 + tx*2^32 + rx*2^24 + baud`.
 pub const UART_CONFIG: u16 = 16;
+/// `neopixel(r, g, b)` — set the on-board addressable RGB LED (WS2812). The
+/// argument packs the colour as `r*65536 + g*256 + b` (0xRRGGBB, each 0..255).
+pub const WS2812: u16 = 17;

@@ -186,6 +186,51 @@ blackpill-monitor: ## Read the Black Pill's USB-CDC serial output (SECONDS=N)
 blackpill-push: ## Copy a TS file to the drive as MAIN.TS: make blackpill-push SRC=examples/board/blackpill-main.ts
 	python3 tools/devrun.py --drive "$(BP_MOUNT)" --push $(SRC)
 
+# ---- device (ESP32-C6/C61 DevKitC-1) -------------------------------------
+# Console + program I/O is UART0 over the board's USB-to-UART (CP210x) port.
+# The toolchain (Rust riscv + espflash) is containerized with Podman so builds
+# are reproducible and don't depend on host-installed tools; the `*-podman`
+# targets are the canonical path. Host targets remain for quick local iteration.
+
+C6_DIR    := ports/esp32/boards/esp32c6-devkitc
+C6_ELF    := $(C6_DIR)/target/riscv32imac-unknown-none-elf/release/mtsc-board-esp32c6
+C6_PORT   ?= /dev/ttyUSB0
+PODMAN    ?= podman
+ESP_IMAGE ?= mtsc-esp
+# Run the esp image over the mounted repo; pass the UART device through and keep
+# the host's dialout group so the container can open the serial port.
+C6_RUN     = $(PODMAN) run --rm -v $(CURDIR):/work:Z -w /work $(ESP_IMAGE) bash -c
+C6_RUN_DEV = $(PODMAN) run --rm -v $(CURDIR):/work:Z -w /work --device $(C6_PORT) --group-add keep-groups $(ESP_IMAGE) bash -c
+
+.PHONY: esp32c6-image
+esp32c6-image: ## Build the Podman image with the esp32 (riscv + espflash) toolchain
+	$(PODMAN) build -t $(ESP_IMAGE) -f ports/esp32/Containerfile .
+
+.PHONY: esp32c6-build
+esp32c6-build: ## Build the firmware in the Podman container (reproducible)
+	$(C6_RUN) "cd $(C6_DIR) && cargo build --release"
+
+.PHONY: esp32c6-flash
+esp32c6-flash: esp32c6-build ## Flash over the UART (CP210x) from the container
+	$(C6_RUN_DEV) "espflash flash --port $(C6_PORT) $(C6_ELF)"
+
+.PHONY: esp32c6-monitor
+esp32c6-monitor: ## Open the UART console (espflash monitor; Ctrl-R reset, Ctrl-C exit)
+	$(C6_RUN_DEV) "espflash monitor --port $(C6_PORT)"
+
+.PHONY: esp32c6-push
+esp32c6-push: ## Upload a TS file over the UART and run it: make esp32c6-push SRC=examples/main.ts
+	python3 tools/esp32c6_push.py --port $(C6_PORT) $(SRC)
+
+# --- host fallbacks (no container; quick iteration) ---
+.PHONY: esp32c6-firmware-host
+esp32c6-firmware-host: ## Build the firmware with host cargo (no Podman)
+	cd $(C6_DIR) && cargo build --release
+
+.PHONY: esp32c6-flash-host
+esp32c6-flash-host: esp32c6-firmware-host ## Flash with host espflash (no Podman)
+	espflash flash --port $(C6_PORT) $(C6_ELF)
+
 # ---- aggregate -----------------------------------------------------------
 
 .PHONY: ci

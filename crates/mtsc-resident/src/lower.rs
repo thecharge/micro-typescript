@@ -672,6 +672,8 @@ fn hal_builtin(name: &str) -> Option<(u16, &'static [(usize, f64)])> {
         "i2cReadByte" => (halop::I2C_READ, &[(0, 256.0), (1, 1.0)]),
         "spiTransfer" => (halop::SPI_XFER, &[(0, 256.0), (1, 1.0)]),
         "uartWriteByte" => (halop::UART_WRITE, &[(0, 256.0), (1, 1.0)]),
+        // Addressable RGB LED (WS2812): neopixel(r, g, b) → 0xRRGGBB.
+        "neopixel" => (halop::WS2812, &[(0, 65536.0), (1, 256.0), (2, 1.0)]),
         "temperatureC" => (halop::TEMP_READ, &[]),
         "serialReadByte" => (halop::SERIAL_READ, &[]),
         // Configurable bus pins, packed into the single HALCALL argument (design D7).

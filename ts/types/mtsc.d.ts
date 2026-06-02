@@ -12,6 +12,8 @@ declare function digitalRead(pin: number): number;
 declare function analogWrite(pin: number, duty: number): void;
 /** Read an analog input (ADC). Returns 0 .. 65535. */
 declare function analogRead(pin: number): number;
+/** Set the on-board addressable RGB LED (WS2812). r, g, b each 0 .. 255. */
+declare function neopixel(r: number, g: number, b: number): void;
 /** Wait for the given number of milliseconds. */
 declare function delay(ms: number): void;
 /** Milliseconds since the board started (monotonic). */

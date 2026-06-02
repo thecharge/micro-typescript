@@ -1,0 +1,23 @@
+# Reproducible build/flash toolchain for the ESP32 (RISC-V) ports.
+# Build:  podman build -t mtsc-esp -f ports/esp32/Containerfile .
+# Use it through the `make esp32c6-*` targets, which mount the repo and pass the
+# serial device through (see the Makefile / ports/esp32/boards/.../README.md).
+#
+# Pinned to the workspace toolchain (Rust 1.96) so on-chip builds match CI and
+# don't depend on host-installed tools (the reason to containerize esp work).
+FROM docker.io/library/rust:1.96-slim-bookworm
+
+# espflash needs libudev to enumerate serial ports; build tools for cargo-install.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pkg-config libudev-dev ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && rustup target add riscv32imac-unknown-none-elf \
+ && cargo install espflash --version ^4 --locked \
+ && rm -rf /usr/local/cargo/registry/cache
+
+# A non-root user that can be mapped to the host's dialout group for /dev access.
+WORKDIR /work
+ENV CARGO_TERM_COLOR=always
+
+# Default: build the C6/C61 firmware. Override the command for flash/monitor.
+CMD ["bash", "-c", "cd ports/esp32/boards/esp32c6-devkitc && cargo build --release"]

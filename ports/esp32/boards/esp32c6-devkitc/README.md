@@ -1,0 +1,76 @@
+# MTSC-1 — ESP32-C6 / C61 DevKitC-1 port
+
+Runs the MTSC-1 engine (the `mtsc-core` interpreter + the `mtsc-resident`
+on-chip TypeScript compiler) on the ESP32-C6/C61 — a single-core **RISC-V
+RV32IMAC** with **no FPU** (so it uses the `tagged` value representation, like
+the Pico Class-A profile). This proves the `no_std` core is portable across ISAs
+(it already runs on two Cortex-M boards).
+
+> **Silicon note:** the DevKitC-1 on the bench reports as **`esp32c61`** to
+> `espflash` (the board is labelled C6). The firmware therefore builds with the
+> `esp32c61` chip features. RV32IMAC + the peripherals used here are common to
+> both; retarget the chip features in `Cargo.toml` if you have a true C6.
+
+## I/O is over UART0 (the CP210x port), not the native USB
+
+The C6/C61 has **USB Serial/JTAG** (fixed-function CDC + JTAG), **no USB-OTG**.
+`esp-hal` 1.1.1 has **no USB Serial/JTAG driver for this silicon**, so the
+console + program I/O run over **UART0** — `GPIO16` (TX) / `GPIO17` (RX) — which
+is wired to the board's **USB-to-UART (CP210x) port**. Plug the host cable into
+that port (it enumerates as `/dev/ttyUSB0`). Output is via `esp-println`'s UART
+backend; input (the loader) reads the UART0 RX FIFO directly.
+
+## Build / flash / run
+
+```bash
+make esp32c6-firmware                 # build the release ELF (riscv32imac)
+make esp32c6-flash                    # flash over the CP210x UART port
+make esp32c6-run                      # flash + open the serial monitor
+make esp32c6-monitor                  # just open the console (Ctrl-R reset, Ctrl-C exit)
+```
+
+Override the port with `C6_PORT=/dev/ttyUSB1`. Flashing uses `espflash` over the
+CP210x (reliable DTR/RTS auto-reset — no probe, no buttons).
+
+## Edit-and-run (no drive — upload over the UART)
+
+There's no mass-storage drive (no USB-OTG), so the CircuitPython-style workflow
+is a **serial loader**: send TypeScript source over the UART terminated by
+**Ctrl-D (0x04)**; the firmware recompiles it on-chip and runs it.
+
+```bash
+make esp32c6-push SRC=examples/main.ts      # upload a file and print its output
+```
+
+A compile error is reported over the console (named, not a crash) and the
+previous program keeps running. Until the first upload, a baked default program
+runs: it prints `0.1 + 0.2` (→ `0.30000000000000004`, IEEE-754 equivalence on
+RISC-V) and cycles the RGB LED.
+
+## Driving the on-board WS2812 RGB LED from TypeScript
+
+`GPIO8` is the addressable **WS2812** LED. TypeScript drives it with the built-in
+`neopixel(r, g, b)` (each 0..255); the firmware bit-bangs the WS2812 waveform
+with cycle-accurate timing (the `mcycle` CSR at a fixed 160 MHz CPU clock, with
+interrupts masked). The colour pattern lives in **TypeScript**, e.g.:
+
+```ts
+while (true) {
+  neopixel(40, 0, 0); delay(350);   // red
+  neopixel(0, 40, 0); delay(350);   // green
+  neopixel(0, 0, 40); delay(350);   // blue
+}
+```
+
+## Status / not yet done
+
+- **USB HID:** not possible over USB on this chip — there is no USB-OTG, only
+  USB Serial/JTAG (CircuitPython sets `CIRCUITPY_USB_HID = 0` for this port for
+  the same reason). The only HID route is **BLE HID** (the C6/C61 has BT5 LE),
+  which needs a Bluetooth stack — a separate, large piece of work.
+- **Flash persistence:** an uploaded program currently lives in RAM, so a reset
+  reverts to the baked default. Persisting it to a flash partition (so edits
+  survive a power-cycle, as on the Pico/Black Pill) is a follow-up.
+- **No interrupts:** the firmware is a pure polling loop and masks machine
+  interrupts (esp-hal leaves them enabled and routes them into async machinery
+  that faults with no handler installed).

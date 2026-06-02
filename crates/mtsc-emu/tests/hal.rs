@@ -26,6 +26,18 @@ fn analog_write_pwm() {
 }
 
 #[test]
+fn neopixel_lowers_to_ws2812() {
+    // neopixel(r,g,b) lowers to HALCALL WS2812 (op 17) with arg = 0xRRGGBB.
+    let r = run_source("neopixel(255, 128, 64); return 0;").unwrap();
+    let expected = 255.0 * 65536.0 + 128.0 * 256.0 + 64.0; // 16744512
+    assert!(
+        r.hal_calls.contains(&(17, expected)),
+        "neopixel should encode RRGGBB into one HALCALL: {:?}",
+        r.hal_calls
+    );
+}
+
+#[test]
 fn analog_read_adc() {
     let mut hal = MockHal::new();
     hal.adc_inputs.push((26, 4095));
