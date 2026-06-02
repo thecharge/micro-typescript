@@ -28,14 +28,14 @@ lowering to HAL operations, with the same named-unavailability rule.
 - **WHEN** `bluetooth.*` is used on a target without a BLE stack
 - **THEN** a named reason is surfaced
 
-### Requirement: WiFi/BLE firmware track for the C61
-Because no Rust radio crate supports the ESP32-C61, the WiFi/BLE firmware SHALL
-be built on the **ESP-IDF** track (which supports the C61) — an ESP-IDF
-application that hosts the MTSC-1 engine and bridges the `wifi`/`bluetooth` HAL
-ops to ESP-IDF's WiFi/BLE — built and flashed via the Podman container. The
-esp-hal `no_std` firmware SHALL keep working for the non-radio features
-(console, on-chip TS, WS2812) and report radio ops as unavailable.
+### Requirement: WiFi/BLE firmware on the no_std esp-radio stack
+The WiFi/BLE firmware for the C61 SHALL be built on the `no_std` **esp-hal /
+Embassy** stack: `esp-radio` 0.18 (which supports `esp32c61` via `esp-hal` +
+`esp-wifi-sys-esp32c61`) with the `esp-rtos` scheduler and an Embassy executor;
+WiFi via esp-radio + `embassy-net`, BLE HID via esp-radio's `bt-hci` +
+`trouble-host`. It SHALL be built/flashed in the Podman container. The non-radio
+features (console, on-chip TS, WS2812) SHALL keep working in the same firmware.
 
-#### Scenario: Radio build targets the C61 via ESP-IDF
+#### Scenario: Radio build targets the C61 on esp-radio
 - **WHEN** the radio firmware is built for the bench C61
-- **THEN** it is the ESP-IDF profile (not esp-hal), produced in the Podman container, and WiFi/BLE HAL ops are functional
+- **THEN** it links `esp-radio` (with `esp-wifi-sys-esp32c61`) on the esp-hal stack, produced in the Podman container, and the WiFi/BLE HAL ops are functional

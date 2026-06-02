@@ -29,16 +29,21 @@ Core HAL built-in (delivered). `wifi.*` / `bluetooth.*` are defined in the
 **named** diagnostic/runtime reason (DIALECT §8), never a silent failure. This
 keeps the TS surface honest about availability per target.
 
-**D3 — WiFi/BLE on the C61 = the ESP-IDF track (the blocker, and the way through).**
-No Rust radio crate supports C61: `esp-wifi` 0.15 / `esp-radio` 0.16–0.17 enable
-`esp32, c2, c3, c6, h2, s2, s3` — **not** `c61`. ESP-IDF *does* support C61 (it's
-what CircuitPython builds for this board). So functional WiFi/BLE is a **second
-firmware profile**: an ESP-IDF application (built in the same Podman image, plus
-the IDF) that embeds the MTSC-1 engine and bridges the `wifi`/`bluetooth` HAL ops
-to IDF's `esp_wifi`/NimBLE (BLE HID). The esp-hal `no_std` firmware stays the
-default for console/TS/WS2812 and reports radio as unavailable. *Alternatives
-rejected:* esp-hal `esp-wifi` (no C61); pretending a C6 (espflash refuses the
-image — the silicon really is C61).
+**D3 — WiFi/BLE on the C61 = the no_std esp-radio/Embassy stack (CORRECTED).**
+An earlier draft claimed no Rust radio crate supports the C61; that was wrong —
+it relied on `esp-radio` 0.16/0.17 *feature* lists. **`esp-radio` 0.18 takes the
+chip from `esp-hal` (which supports `esp32c61`) and ships `esp-wifi-sys-esp32c61`
+as a dependency**, so WiFi on the C61 is supported in `no_std` Rust. BLE comes via
+`esp-radio`'s `bt-hci` + **`trouble-host`** (which has a HID service). So the
+radio firmware stays on the **esp-hal / Embassy** stack (no ESP-IDF needed):
+`esp-radio::init` + **`esp-rtos`** (the preemptive scheduler esp-radio requires) +
+`embassy` executor; `wifi.*` over `esp-radio`'s WiFi + `embassy-net`;
+`bluetooth.*` (BLE HID) over `trouble-host`. Reference: `CarlKCarlK/device-envoy`
+lists the C61 with WiFi on exactly this stack.
+
+This **replaces** the firmware's "no interrupts / masked `mstatus`" model: esp-radio
+needs interrupts + the `esp-rtos` scheduler, so the radio profile is an
+Embassy-async firmware (the console/TS/WS2812 logic moves into an async task).
 
 **D4 — String-carrying HAL ops for radio.** `wifi.connect(ssid, pw)` /
 `bluetooth.sendText(s)` need string arguments, which the current number-only
